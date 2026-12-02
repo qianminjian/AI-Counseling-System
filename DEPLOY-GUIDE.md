@@ -185,7 +185,9 @@ MINDSAFE_CONSENT_TRIAL_AUTO_GRANT=false
 | SSH 免密 | `ssh-copy-id mindsafe@<公网IP>`（deploy.sh 全程 SSH 免密执行） |
 | rsync 3.x | macOS 默认 `/usr/bin/rsync` 为 openrsync 子集，与服务器不兼容（dist 传输 SIGSEGV），须 `brew install rsync`（deploy.sh 自动前置 PATH） |
 
-> 原 CD secrets（`DEPLOY_HOST` / `DEPLOY_USER` / `DEPLOY_SSH_KEY` / `DEPLOY_KNOWN_HOSTS` / `SMOKE_URL`）已随 CD 停用（DOC-063），保留定义仅防误用。
+> 原 CD secrets（`DEPLOY_HOST` / `DEPLOY_USER` / `DEPLOY_SSH_KEY` / `DEPLOY_KNOWN_HOSTS` / `SMOKE_URL`）已随 CD 停用（DOC-063）。
+>
+> ⚠️ **环境下线台账（2026-12-01 更新）**：生产环境已于 2026-11-03/04 主动清理——`/guju/mindsafe` 整目录（含 `deploy/.env` 内 JWT_SECRET、DB/Redis 口令、LLM/SMS 密钥、企微 secret）、容器与模型卷全部移除，nginx mindsafe 站点配置改名 `.bak` 停用，18082 不再监听。发布密钥回收进度：`DEPLOY_SSH_KEY` **已从 GitHub Secrets 删除**，服务器端 `mindsafe-cd-deploy` 授权公钥**已撤销**（撤销前原 `authorized_keys` 双备份保留于本机与服务器 `~/.ssh/authorized_keys.bak-20261201`，复建环境时回补公钥即可恢复通道）。其余 CD 标识类 secret 仍在 GitHub 但无 workflow 消费。本指南下述 deploy.sh 全流程命令在环境复建前不可执行；残留清理项（数据卷 `deploy_pgdata`/`deploy_dbbackups`/`deploy_redisdata`、镜像 `deploy-backend`/`deploy-tts-service`、nginx 配置备份需 root）见 design/04 §5.4 台账。
 
 > 冒烟测试（DA-04 议决：自动门禁）：后端部署时 deploy.sh 自动上传并执行 `tests/e2e/smoke-test.sh`（服务器现场，默认路径断言，BASE_URL=http://localhost:18082）；失败中止部署（部署状态不更新），可 `SKIP_SMOKE=1 ./deploy.sh` 显式跳过（逃生口）。自动门禁不跑教师/管理员链路（凭据不进 ssh 命令行，由后端 `*IT.java` 覆盖）；手动补充：`ssh $SERVER 'cd /guju/mindsafe && TEACHER_USER=x TEACHER_PASS=x ADMIN_USER=x ADMIN_PASS=x BASE_URL=http://localhost:18082 bash tests/e2e/smoke-test.sh'`。
 
