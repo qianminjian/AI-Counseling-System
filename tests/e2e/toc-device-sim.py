@@ -154,13 +154,15 @@ class Client:
             return obj.get("data")
         return obj if obj is not None else text
 
-    def expect_error(self, fn, name, contains=None):
+    def expect_error(self, fn, name, contains=None, status=None):
         try:
             fn()
         except ApiError as e:
             detail = f"HTTP {e.status} code={e.code} msg={e.message}"
             if contains and contains not in str(e.message):
                 return self.check(name + f"（预期含「{contains}」）", False, detail)
+            if status is not None and e.status != status:
+                return self.check(name + f"（预期 HTTP {status}）", False, detail)
             return self.check(name, True, detail)
         return self.check(name, False, "预期拒绝但调用成功")
 
@@ -280,9 +282,29 @@ def main():
             rt_a = refreshed.get("refreshToken") or rt_a
             c.check("refresh 换新 token/refreshToken", bool(token_a and rt_a))
         ctx["token_a"] = token_a
+        ctx["refresh_a"] = rt_a
+
+        # 发布就绪加固：错误验证码拒绝（独立合成手机号，不产生账号）
+        bad_phone = "138001397" + str(random.randint(10, 99))
+        bad_code_resp = c.request("POST", "/toc/auth/send-code", {"phone": bad_phone})
+        real_code = str(bad_code_resp.get("code") or "")
+        wrong_code = "000000" if real_code != "000000" else "111111"
+        c.expect_error(lambda: c.request("POST", "/toc/auth/register", {
+            "phone": bad_phone, "code": wrong_code,
+        }), "错误验证码注册被拒（400）", contains="验证码", status=400)
 
         # ---------- 2. 创建孩子档案（影子用户+监护人同意） ----------
         print("[2] 创建孩子档案")
+        # 发布就绪加固：档案入参边界校验（非法参数 400，不落库）
+        c.expect_error(lambda: c.request("POST", "/toc/profiles", {
+            "nickname": "x" * 51, "age": 8, "gender": "MALE",
+        }, token=token_a), "超长昵称档案被拒（400）", contains="50", status=400)
+        c.expect_error(lambda: c.request("POST", "/toc/profiles", {
+            "nickname": "测试宝宝", "age": 99, "gender": "MALE",
+        }, token=token_a), "越界年龄档案被拒（400）", contains="年龄", status=400)
+        c.expect_error(lambda: c.request("POST", "/toc/profiles", {
+            "nickname": "测试宝宝", "age": 8, "gender": "OTHER",
+        }, token=token_a), "非法性别档案被拒（400）", contains="性别", status=400)
         profile_a = c.request("POST", "/toc/profiles", {
             "nickname": "测试宝宝", "age": 8, "gender": "MALE", "interests": "恐龙,画画",
         }, token=token_a)
@@ -321,6 +343,9 @@ def main():
         }, token=token_a)
         prefs = c.request("GET", f"/toc/devices/{device_code}/preferences", token=token_a)
         c.check("偏好写入并读回", prefs.get("volume") == 60 and prefs.get("voicePersona") == "xiaoxing")
+        c.expect_error(lambda: c.request("PUT", f"/toc/devices/{device_code}/preferences", {
+            "volume": 60, "voicePersona": "x" * 33,
+        }, token=token_a), "超长音色偏好被拒（400）", contains="32", status=400)
 
         # ---------- 5. 设备拉取 + 孩子会话 ----------
         print("[5] 设备 config/pull + dialogue/session")
@@ -342,6 +367,28 @@ def main():
         c.check("单孩未传 profileId 自动选择", session_auto.get("profile", {}).get("profileId") == profile_id_a)
         ctx["child_token"] = child_token
 
+        # 多孩场景（硬件孩子选择页契约）：新增第二档案 → config/pull 2 孩 → 未传 profileId 要求选择
+        profile_a2 = c.request("POST", "/toc/profiles", {
+            "nickname": "测试宝宝二", "age": 6, "gender": "FEMALE",
+        }, token=token_a)
+        profile_id_a2 = profile_a2["profileId"]
+        c.check("第二孩子档案创建成功", bool(profile_id_a2))
+        pull_multi = c.request("POST", "/device/config/pull", {"deviceCode": device_code},
+                               headers={"X-Device-Token": dev_token})
+        multi_children = pull_multi.get("children") or []
+        c.check("config/pull 多孩列表包含 2 个孩子",
+                len(multi_children) == 2
+                and any(ch.get("profileId") == profile_id_a for ch in multi_children)
+                and any(ch.get("profileId") == profile_id_a2 for ch in multi_children))
+        c.expect_error(lambda: c.request("POST", "/device/dialogue/session", {
+            "deviceCode": device_code,
+        }, headers={"X-Device-Token": dev_token}), "多孩未传 profileId 要求选择孩子", contains="选择孩子", status=400)
+        session_a2 = c.request("POST", "/device/dialogue/session", {
+            "deviceCode": device_code, "profileId": profile_id_a2,
+        }, headers={"X-Device-Token": dev_token})
+        c.check("多孩指定第二档案可建立会话", session_a2.get("userId") == profile_id_a2
+                and session_a2.get("displayName") == "测试宝宝二")
+
         # ---------- 6. 跨家庭隔离 ----------
         print("[6] 跨家庭隔离校验")
         session_b, _ = register_family(c, phone_b)
@@ -356,6 +403,11 @@ def main():
         }, token=token_b), "家庭 B 修改设备 A 偏好被拒（归属校验）")
         c.expect_error(lambda: c.request("GET", f"/toc/devices/{device_code}/preferences", token=token_b),
                        "家庭 B 读取设备 A 偏好被拒（归属校验）")
+        c.expect_error(lambda: c.request("GET", "/toc/profiles", token=child_token),
+                       "孩子 token 无法访问家长端点（403）", status=403)
+        c.expect_error(lambda: c.request("POST", "/chat/sessions", {
+            "emotionTag": "happy", "channel": "device",
+        }, token=token_a), "家长 token 不能进入学生对话端点（401）", status=401)
 
         # ---------- 7. 可选 voice/analyze ----------
         if args.wav:
@@ -483,12 +535,18 @@ def main():
         ts = str(int(time.time() * 1000))
         nonce = secrets.token_hex(8)
         sig = hmac_sha256_hex(dev_secret, f"{renew_body}|{ts}|{nonce}")
+        c.expect_error(lambda: c.request("POST", "/device/report/renew", raw_body=renew_body, headers={
+            "X-Device-Timestamp": ts, "X-Device-Nonce": nonce, "X-Device-Signature": "0" * 64,
+        }), "续期签名错误被拒（401）", status=401)
         renewed = c.request("POST", "/device/report/renew", raw_body=renew_body, headers={
             "X-Device-Timestamp": ts, "X-Device-Nonce": nonce, "X-Device-Signature": sig,
         })
         new_token = renewed["deviceToken"]
         new_secret = renewed["deviceSecret"]
         c.check("renew 返回新 deviceToken/deviceSecret 且轮换", bool(new_token) and new_token != dev_token and new_secret != dev_secret)
+        c.expect_error(lambda: c.request("POST", "/device/report/renew", raw_body=renew_body, headers={
+            "X-Device-Timestamp": ts, "X-Device-Nonce": nonce, "X-Device-Signature": sig,
+        }), "续期请求重放被拒（401）", status=401)
         pull2 = c.request("POST", "/device/config/pull", {"deviceCode": device_code},
                           headers={"X-Device-Token": new_token})
         c.check("新 deviceToken 可用（config/pull 含 children）", bool(pull2.get("children")))
@@ -504,13 +562,22 @@ def main():
             deleted = c.request("DELETE", "/toc/privacy/data", token=token_a, headers={"X-Confirm": "CONFIRM"})
             c.check("删除返回 deletedProfiles>=1 且 DISABLED",
                     deleted.get("deletedProfiles", 0) >= 1 and deleted.get("accountStatus") == "DISABLED")
-            c.expect_error(lambda: c.request("GET", "/toc/privacy", token=token_a), "删除后账号不可用（privacy 403）")
+            c.expect_error(lambda: c.request("GET", "/toc/privacy", token=token_a), "删除后账号不可用（401）", status=401)
+            c.expect_error(lambda: c.request("GET", "/toc/profiles", token=token_a),
+                           "删除后旧家长 accessToken 立即失效（401）", status=401)
+            if ctx.get("refresh_a"):
+                c.expect_error(lambda: c.request("POST", "/auth/refresh", {"refreshToken": ctx["refresh_a"]}),
+                               "删除后旧 refreshToken 无法换取新令牌（401）", status=401)
+            c.expect_error(lambda: c.request("POST", "/chat/sessions", {
+                "emotionTag": "happy", "channel": "device",
+            }, token=ctx["child_token"]), "删除后旧孩子 accessToken 立即失效（401）", status=401)
             c.expect_error(lambda: c.request("POST", "/device/dialogue/session", {
                 "deviceCode": device_code, "profileId": profile_id_a,
             }, headers={"X-Device-Token": dev_token}), "删除后设备会话被拒（无绑定/无档案）")
             pull3 = c.request("POST", "/device/config/pull", {"deviceCode": device_code},
                               headers={"X-Device-Token": dev_token})
             c.check("删除后 config/pull 不再下发 children", not pull3.get("children"))
+            c.check("删除后 config/pull 不再返回残留偏好（隐私擦除）", "preferences" not in pull3)
             # 跨家庭校验用家庭 B 测试数据一并清理（保持 UAT 库无残留测试账号）
             c.request("DELETE", "/toc/privacy/data", token=token_b, headers={"X-Confirm": "CONFIRM"})
 
