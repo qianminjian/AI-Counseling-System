@@ -1,0 +1,39 @@
+menu "BoBo Terminal (toC ESP32-S3)"
+
+    config TERMINAL_WIFI_SSID
+        string "WiFi SSID (2.4G)"
+        default ""
+        help
+            家庭 2.4GHz WiFi 名称（P0 预置；P1 改为 SoftAP 配网）。
+
+    config TERMINAL_WIFI_PASSWORD
+        string "WiFi password"
+        default ""
+
+    config TERMINAL_SERVER_URL
+        string "Backend base URL"
+        default "http://192.168.1.10:18082"
+        help
+            服务端地址（校内/云端）；生产建议 HTTPS（esp_crt_bundle 校验证书）。
+
+    config TERMINAL_DEVICE_CODE
+        string "Device code (11 chars, DeviceCodeUtil)"
+        default ""
+
+    config TERMINAL_SN
+        string "Device SN (internal)"
+        default ""
+
+    config TERMINAL_FW_VERSION
+        string "Firmware version reported to server"
+        default "td-0.1.0"
+
+    config TERMINAL_HEARTBEAT_SECONDS
+        int "Heartbeat interval (seconds)"
+        default 30
+
+    config TERMINAL_RECORD_MAX_MS
+        int "Max recording duration (ms)"
+        default 12000
+
+endmenu
