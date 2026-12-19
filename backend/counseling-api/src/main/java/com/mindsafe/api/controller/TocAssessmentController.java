@@ -41,6 +41,14 @@ public class TocAssessmentController {
         return ApiResponse.ok(tocAssessmentService.assess(profileId, profile.getNickname()));
     }
 
+    /** toC 完整周报模板（doing/102 Phase B §B3，确定性摘要、无原始对话） */
+    @GetMapping("/weekly")
+    public ApiResponse<Map<String, Object>> weekly(Authentication auth, @PathVariable UUID profileId) {
+        UUID familyAccountId = accountId(auth);
+        TocChildProfile profile = tocFamilyService.getOwnedProfile(familyAccountId, profileId);
+        return ApiResponse.ok(tocAssessmentService.weeklyReport(profileId, profile.getNickname()));
+    }
+
     private UUID accountId(Authentication auth) {
         TenantContext ctx = SecuritySupport.requireContext(auth);
         return ctx.userId();

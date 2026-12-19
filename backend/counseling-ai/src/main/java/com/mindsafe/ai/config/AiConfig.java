@@ -21,7 +21,14 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Primary;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
+import org.springframework.http.client.SimpleClientHttpRequestFactory;
+import org.springframework.web.client.RestClient;
+import org.springframework.web.reactive.function.client.WebClient;
+import org.springframework.http.client.reactive.ReactorClientHttpConnector;
+import reactor.netty.http.client.HttpClient;
+import io.netty.channel.ChannelOption;
 
+import java.time.Duration;
 import java.util.concurrent.Executor;
 
 /**
@@ -117,9 +124,23 @@ public class AiConfig {
      */
     private OpenAiChatModel buildChatModel(String apiKey, String baseUrl, String model,
                                            double temperature, int maxTokens) {
+        // doing/102 Phase B：显式设置 LLM HTTP 超时——Spring AI 默认 RestClient/WebClient 的 10s 读超时
+        // 会使非流式辅助调用（会话观察提炼/摘要/输出审查）在模型稍慢时误判超时并降级；
+        // 同步池读超时 60s（由调用方 callWithTimeout 15s / 流式首 token 门禁兜底），流式响应超时 60s。
+        SimpleClientHttpRequestFactory requestFactory = new SimpleClientHttpRequestFactory();
+        requestFactory.setConnectTimeout(10_000);
+        requestFactory.setReadTimeout(60_000);
+        RestClient.Builder restBuilder = RestClient.builder().requestFactory(requestFactory);
+        WebClient.Builder webBuilder = WebClient.builder()
+                .clientConnector(new ReactorClientHttpConnector(
+                        HttpClient.create()
+                                .option(ChannelOption.CONNECT_TIMEOUT_MILLIS, 10_000)
+                                .responseTimeout(Duration.ofSeconds(60))));
         OpenAiApi api = OpenAiApi.builder()
                 .baseUrl(normalizeBaseUrl(baseUrl))
                 .apiKey(apiKey)
+                .restClientBuilder(restBuilder)
+                .webClientBuilder(webBuilder)
                 .build();
 
         OpenAiChatOptions options = OpenAiChatOptions.builder()

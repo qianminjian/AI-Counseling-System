@@ -3,6 +3,7 @@ package com.mindsafe.service.conversation;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mindsafe.ai.chat.AiChatService;
 import com.mindsafe.common.tenant.TenantContextHolder;
+import com.mindsafe.common.tenant.TocTenant;
 import com.mindsafe.domain.entity.CounselingSession;
 import com.mindsafe.domain.entity.MessageSummary;
 import com.mindsafe.domain.mapper.MessageSummaryMapper;
@@ -11,6 +12,7 @@ import com.mindsafe.service.memory.LongTermMemoryService;
 import com.mindsafe.service.profile.ProfileExtractorService;
 import com.mindsafe.service.quality.ConversationQualityService;
 import com.mindsafe.service.security.FieldEncryptionService;
+import com.mindsafe.service.toc.TocObservationService;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -54,6 +56,7 @@ class MessageSummaryServiceTest {
     @Mock private ProfileExtractorService profileExtractorService;
     @Mock private LongTermMemoryService longTermMemoryService;
     @Mock private RedisSessionStateStore sessionStateStore;
+    @Mock private TocObservationService tocObservationService;
 
     private MessageSummaryService service;
 
@@ -67,7 +70,7 @@ class MessageSummaryServiceTest {
     void setUp() {
         service = new MessageSummaryService(messageSummaryMapper, sessionStore, aiChatService,
                 fieldEncryptionService, conversationQualityService, profileExtractorService,
-                longTermMemoryService, new ObjectMapper(), registry, sessionStateStore);
+                longTermMemoryService, new ObjectMapper(), registry, sessionStateStore, tocObservationService);
 
         // BA-04：实体工厂已删，测试数据手动装配（setter 方式）
         MessageSummary student = new MessageSummary();
@@ -549,5 +552,40 @@ class MessageSummaryServiceTest {
         assertThat(record.getRiskLevel()).isZero();
         assertThat(record.getEmotionTags()).isEqualTo("[]");
         assertThat(record.getRiskSignals()).isEqualTo("[]");
+    }
+
+    // ===== doing/102 Phase B：TOC 专属观察提炼链路 =====
+
+    @Test
+    @DisplayName("Phase B: TOC 租户走 AUX_TOC_001 单次观察提炼，不调学校版摘要/画像/质量/长期记忆")
+    void tocTenant_usesTocObservationOnly() {
+        when(aiChatService.extractTocSessionObservation(anyString(), any()))
+                .thenReturn("{\"observation\":{\"emotion\":{\"dominant\":\"curious\"},\"interests\":[\"恐龙\"]}}");
+        when(tocObservationService.applyObservation(eq(TocTenant.TENANT_ID), eq(studentUserId), anyString()))
+                .thenReturn("{\"main_topic\":\"knowledge\",\"emotion_tone\":\"curious\",\"topics\":[\"knowledge\"]}");
+
+        service.generateSummaryAsync(TocTenant.TENANT_ID, sessionId, studentUserId);
+
+        verify(aiChatService, times(1)).extractTocSessionObservation(anyString(), any());
+        verify(tocObservationService).applyObservation(eq(TocTenant.TENANT_ID), eq(studentUserId), anyString());
+        verify(fieldEncryptionService).encrypt(org.mockito.ArgumentMatchers.contains("\"main_topic\":\"knowledge\""));
+        verify(sessionStore).updateById(any(CounselingSession.class));
+        verify(aiChatService, never()).generateSessionSummary(anyString());
+        verify(aiChatService, never()).extractConversationInsights(anyString(), any());
+        verify(conversationQualityService, never()).evaluateSessionAsync(any(), any(), any());
+        verify(profileExtractorService, never()).extractAndMerge(any(), any(), any());
+        verify(longTermMemoryService, never()).extractAndStoreKeyEvents(any(), any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("Phase B: TOC 观察提炼返回空 → 跳过且不写摘要、不抛异常")
+    void tocTenant_emptyObservationDegrades() {
+        when(aiChatService.extractTocSessionObservation(anyString(), any())).thenReturn(null);
+
+        assertThatCode(() -> service.generateSummaryAsync(TocTenant.TENANT_ID, sessionId, studentUserId))
+                .doesNotThrowAnyException();
+
+        verify(tocObservationService, never()).applyObservation(any(), any(), any());
+        verify(sessionStore, never()).updateById(any(CounselingSession.class));
     }
 }

@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mindsafe.ai.chat.AiChatService;
 import com.mindsafe.common.tenant.TenantContextHolder;
+import com.mindsafe.common.tenant.TocTenant;
 import com.mindsafe.common.util.TextUtils;
 import com.mindsafe.domain.entity.CounselingSession;
 import com.mindsafe.domain.entity.MessageSummary;
@@ -14,6 +15,7 @@ import com.mindsafe.service.memory.LongTermMemoryService;
 import com.mindsafe.service.profile.ProfileExtractorService;
 import com.mindsafe.service.quality.ConversationQualityService;
 import com.mindsafe.service.security.FieldEncryptionService;
+import com.mindsafe.service.toc.TocObservationService;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
 import org.slf4j.Logger;
@@ -55,6 +57,8 @@ public class MessageSummaryService {
     private final Counter summaryFailureCounter;
     // BA-10：SessionSummaryUpdater 收编（渐进式滚动摘要写回 Redis 会话状态）
     private final RedisSessionStateStore sessionStateStore;
+    /** doing/102 Phase B：toC 专属观察落库（仅 TOC 租户会话结束链路使用） */
+    private final TocObservationService tocObservationService;
 
     /** 原文保真风险阈值：riskLevel ≥ 2（ORANGE/RED）不提炼（design/09 §3.3 接线表，BA-04 由实体上移） */
     private static final int FULL_FIDELITY_RISK_LEVEL = 2;
@@ -74,7 +78,8 @@ public class MessageSummaryService {
                                  LongTermMemoryService longTermMemoryService,
                                  ObjectMapper objectMapper,
                                  MeterRegistry meterRegistry,
-                                 RedisSessionStateStore sessionStateStore) {
+                                 RedisSessionStateStore sessionStateStore,
+                                 TocObservationService tocObservationService) {
         this.messageSummaryMapper = messageSummaryMapper;
         this.sessionStore = sessionStore;
         this.aiChatService = aiChatService;
@@ -87,6 +92,7 @@ public class MessageSummaryService {
                 .tag("stage", "summary")
                 .register(meterRegistry);
         this.sessionStateStore = sessionStateStore;
+        this.tocObservationService = tocObservationService;
     }
 
     /** 异步生成会话摘要（不阻塞主流程），摘要完成后触发画像 LLM 提炼（PROF-003） */
@@ -102,6 +108,13 @@ public class MessageSummaryService {
                 // 空转写（确无消息）才正常跳过
                 String conversationText = readSessionTranscriptStrict(tenantId, sessionId, TranscriptFilter.all());
                 if (conversationText.isBlank()) return;
+
+                // doing/102 Phase B：TOC 租户走 toC 专属观察提炼（非临床、无学校老师/CBT 口径），
+                // 不走学校版摘要/画像/质量评估/关键事件链路（toB 链路保持完全不变）。
+                if (TocTenant.TENANT_ID.equals(tenantId)) {
+                    generateTocObservation(tenantId, sessionId, studentUserId, conversationText);
+                    return;
+                }
 
                 // PEVAL-001：异步评估会话质量并落库（服务内部按抽样率决定是否评估，失败静默降级）
                 conversationQualityService.evaluateSessionAsync(tenantId, sessionId, conversationText);
@@ -125,6 +138,29 @@ public class MessageSummaryService {
                 log.warn("会话摘要生成失败（不影响业务）: sessionId={}", sessionId, e);
             }
         });
+    }
+
+    /**
+     * doing/102 Phase B：TOC 租户会话结束观察提炼（AUX_TOC_001 单次调用）。
+     * 无原始对话新增存储；LLM 失败/非法 JSON 静默跳过（不抛异常，不影响主流程）。
+     */
+    private void generateTocObservation(UUID tenantId, UUID sessionId, UUID studentUserId,
+                                        String conversationText) {
+        String raw = aiChatService.extractTocSessionObservation(conversationText, null);
+        if (raw == null || raw.isBlank()) {
+            log.debug("toC 会话观察提炼返回空，跳过: sessionId={}", sessionId);
+            return;
+        }
+        String summaryJson = tocObservationService.applyObservation(tenantId, studentUserId, raw);
+        if (summaryJson != null && !summaryJson.isBlank()) {
+            CounselingSession update = new CounselingSession();
+            update.setSessionId(sessionId);
+            // 沿用既有 session_summary 字段级加密（内部留档，不向家长返回）
+            update.setSessionSummary(fieldEncryptionService.encrypt(summaryJson));
+            update.setUpdatedAt(Instant.now());
+            sessionStore.updateById(update);
+            log.info("toC 会话观察摘要已生成: sessionId={}", sessionId);
+        }
     }
 
     /**

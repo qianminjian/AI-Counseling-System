@@ -171,4 +171,117 @@ class TocAssessmentServiceTest {
             assertThat(d.get("status")).isEqualTo("有力量");
         });
     }
+
+    @Test
+    @DisplayName("Phase B 无数据：trends 仍含 4 周桶 + 30 天月报 + insufficient_data 对比")
+    @SuppressWarnings("unchecked")
+    void trends_defaultInsufficientData() {
+        Map<String, Object> result = service.assess(profileId, "小明");
+
+        Map<String, Object> trends = (Map<String, Object>) result.get("trends");
+        assertThat(trends).isNotNull();
+        assertThat((List<Map<String, Object>>) trends.get("weekly")).hasSize(4);
+        Map<String, Object> monthly = (Map<String, Object>) trends.get("monthly");
+        assertThat(monthly.get("days")).isEqualTo(30);
+        assertThat(monthly.get("level")).isEqualTo("L0");
+        Map<String, Object> comparison = (Map<String, Object>) trends.get("comparison");
+        assertThat(comparison.get("direction")).isEqualTo("insufficient_data");
+        assertThat(comparison.get("currentLevel")).isEqualTo("L0");
+        assertThat(comparison.get("previousLevel")).isEqualTo("L0");
+        assertThat(trends.get("observationCount")).isEqualTo(0);
+    }
+
+    @Test
+    @DisplayName("Phase B 周对比：前一周 ORANGE、当前周平稳 → improving + 月报 L3")
+    @SuppressWarnings("unchecked")
+    void trends_comparisonImproving() {
+        RiskEvent oldOrange = risk(2, "academic_stress");
+        oldOrange.setDetectedAt(Instant.now().minus(java.time.Duration.ofDays(9)));
+        when(riskEventMapper.selectList(any())).thenReturn(List.of(oldOrange));
+
+        Map<String, Object> result = service.assess(profileId, "小明");
+
+        assertThat(result.get("level")).isEqualTo("L0"); // 7 天窗口无事件
+        Map<String, Object> trends = (Map<String, Object>) result.get("trends");
+        List<Map<String, Object>> weekly = (List<Map<String, Object>>) trends.get("weekly");
+        assertThat(weekly).hasSize(4);
+        assertThat(weekly.get(2).get("level")).isEqualTo("L3");
+        assertThat(weekly.get(3).get("level")).isEqualTo("L0");
+        Map<String, Object> monthly = (Map<String, Object>) trends.get("monthly");
+        assertThat(monthly.get("level")).isEqualTo("L3");
+        assertThat(monthly.get("riskEvents")).isEqualTo(1);
+        Map<String, Object> comparison = (Map<String, Object>) trends.get("comparison");
+        assertThat(comparison.get("currentLevel")).isEqualTo("L0");
+        assertThat(comparison.get("previousLevel")).isEqualTo("L3");
+        assertThat(comparison.get("direction")).isEqualTo("improving");
+        assertThat(comparison.get("levelDelta")).isEqualTo(-3);
+        assertThat(result).doesNotContainKeys("transcript", "rawContent", "messages");
+    }
+
+    @Test
+    @DisplayName("Phase B 周报：period/highlights/interestEvolution 与免责声明，无原始对话")
+    @SuppressWarnings("unchecked")
+    void weeklyReport_hasCompleteTemplate() {
+        String today = java.time.LocalDate.now(java.time.ZoneId.of("Asia/Shanghai")).toString();
+        String threeDaysAgo = java.time.LocalDate.now(java.time.ZoneId.of("Asia/Shanghai")).minusDays(3).toString();
+        String tenDaysAgo = java.time.LocalDate.now(java.time.ZoneId.of("Asia/Shanghai")).minusDays(10).toString();
+        StudentProfile profile = new StudentProfile();
+        profile.setGrowthTrack("{\"toc_observations\":["
+                + "{\"date\":\"" + tenDaysAgo + "\",\"interests\":[\"恐龙\"],\"stressors\":[\"peer\"]},"
+                + "{\"date\":\"" + threeDaysAgo + "\",\"interests\":[\"宇宙\",\"画画\"],\"stressors\":[]}"
+                + "]}");
+        when(profileMapper.selectOne(any())).thenReturn(profile);
+        when(sessionMapper.selectList(any())).thenReturn(List.of(session(java.time.Instant.now().minusSeconds(60))));
+
+        Map<String, Object> report = service.weeklyReport(profileId, "小红");
+
+        Map<String, Object> period = (Map<String, Object>) report.get("period");
+        assertThat(period.get("days")).isEqualTo(7);
+        assertThat(period.get("start")).isNotNull();
+        assertThat((List<String>) report.get("highlights")).isNotEmpty();
+        Map<String, Object> evolution = (Map<String, Object>) report.get("interestEvolution");
+        assertThat((List<String>) evolution.get("newInterests")).contains("宇宙", "画画");
+        assertThat((List<String>) evolution.get("ongoingInterests")).contains("恐龙", "宇宙", "画画");
+        assertThat((String) report.get("disclaimer")).contains("非医疗诊断");
+        assertThat((Map<String, Object>) report.get("trends")).containsKeys("weekly", "monthly", "comparison");
+        Map<String, Object> stats = (Map<String, Object>) report.get("stats");
+        assertThat(stats.get("observationCount28d")).isEqualTo(2);
+        assertThat(report).doesNotContainKeys("transcript", "rawContent", "messages");
+        assertThat(report.toString()).doesNotContain("孩子原话");
+    }
+
+    @Test
+    @DisplayName("Phase B 韧性维度兼容 coping_skills 映射（修复 Phase A 只读 coping_skills_used）")
+    @SuppressWarnings("unchecked")
+    void resilienceReadsCopingSkillsMap() {
+        StudentProfile profile = new StudentProfile();
+        profile.setResilience("{\"coping_skills\":{\"deep_breathing\":{\"uses\":2}}}");
+        when(profileMapper.selectOne(any())).thenReturn(profile);
+
+        Map<String, Object> result = service.assess(profileId, "小明");
+        List<Map<String, Object>> dims = (List<Map<String, Object>>) result.get("dimensions");
+        assertThat(dims).anySatisfy(d -> {
+            assertThat(d.get("key")).isEqualTo("resilience");
+            assertThat(d.get("status")).isEqualTo("在成长");
+        });
+    }
+
+    @Test
+    @DisplayName("Phase B levelOf：按当前风险返回最高等级，供会话初始化支持等级")
+    void levelOfReturnsLevel() {
+        when(riskEventMapper.selectList(any())).thenReturn(List.of(risk(2, "academic_stress")));
+
+        assertThat(service.levelOf(profileId)).isEqualTo("L3");
+        assertThat(service.levelOf(null)).isEqualTo("L0");
+    }
+
+    private CounselingSession session(Instant startedAt) {
+        CounselingSession s = new CounselingSession();
+        s.setSessionId(UUID.randomUUID());
+        s.setStartedAt(startedAt);
+        s.setTurnCount(3);
+        s.setRiskLevelSnapshot(0);
+        s.setEmotionTag("happy");
+        return s;
+    }
 }

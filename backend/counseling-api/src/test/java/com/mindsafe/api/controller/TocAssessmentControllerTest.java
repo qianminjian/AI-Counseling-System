@@ -57,6 +57,24 @@ class TocAssessmentControllerTest {
     }
 
     @Test
+    @DisplayName("Phase B 周报端点：本人家庭归属校验通过 → 返回完整周报")
+    void weeklyOwnProfileOk() {
+        TocChildProfile profile = new TocChildProfile();
+        profile.setProfileId(profileId);
+        profile.setFamilyAccountId(familyId);
+        profile.setNickname("小明");
+        when(familyService.getOwnedProfile(familyId, profileId)).thenReturn(profile);
+        when(assessmentService.weeklyReport(profileId, "小明"))
+                .thenReturn(Map.of("level", "L0", "period", Map.of("days", 7), "highlights", java.util.List.of("ok")));
+
+        var response = controller.weekly(auth, profileId);
+
+        assertThat(response.code()).isEqualTo(0);
+        assertThat(response.data().get("level")).isEqualTo("L0");
+        assertThat(response.data()).containsKeys("period", "highlights");
+    }
+
+    @Test
     @DisplayName("跨家庭档案：归属校验拒绝，不查询评估")
     void crossFamilyProfileDenied() {
         when(familyService.getOwnedProfile(familyId, profileId))
@@ -66,5 +84,6 @@ class TocAssessmentControllerTest {
                 .isInstanceOf(BizException.class)
                 .hasMessageContaining("无权");
         org.mockito.Mockito.verify(assessmentService, org.mockito.Mockito.never()).assess(any(), any());
+        org.mockito.Mockito.verify(assessmentService, org.mockito.Mockito.never()).weeklyReport(any(), any());
     }
 }

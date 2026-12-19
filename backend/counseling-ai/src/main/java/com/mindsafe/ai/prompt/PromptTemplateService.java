@@ -92,6 +92,8 @@ public class PromptTemplateService {
     public static final String AUX_002 = "prompts/aux/conversation_insights_zh-CN_v1.0.0.md";
     public static final String AUX_003 = "prompts/aux/quality_judge_zh-CN_v1.0.0.md";
     public static final String AUX_004 = "prompts/aux/session_progress_summary_zh-CN_v1.0.0.md";
+    /** doing/102 Phase B：toC 儿童陪伴会话观察提炼（非临床结构化信号，仅 TOC 租户） */
+    public static final String AUX_TOC_001 = "prompts/aux/toc_session_observation_zh-CN_v1.0.0.md";
     // B4：性别×年级沟通风格模板（PROF-014，design/29 §3.10），文案下沉 prompts/ 后经版本路由
     public static final String GENDER_STYLE_MALE_LOW = "prompts/style/gender_style_male_low_zh-CN_v1.0.0.md";
     public static final String GENDER_STYLE_MALE_MID = "prompts/style/gender_style_male_mid_zh-CN_v1.0.0.md";

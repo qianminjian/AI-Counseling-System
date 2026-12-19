@@ -185,6 +185,19 @@ class AiChatServiceImplLlmCallTest {
         }
 
         @Test
+        @DisplayName("Phase B extractTocSessionObservation：空输入短路 / 成功 / 异常降级 null")
+        void extractTocSessionObservation() {
+            assertThat(service.extractTocSessionObservation(null, null)).isNull();
+            assertThat(service.extractTocSessionObservation("   ", null)).isNull();
+
+            when(callSpec.content()).thenReturn("{\"session_summary\":{},\"observation\":{\"emotion\":{\"dominant\":\"curious\"}}}");
+            assertThat(service.extractTocSessionObservation("对话摘要文本", null)).contains("observation");
+
+            doThrow(new RuntimeException("boom")).when(callSpec).content();
+            assertThat(service.extractTocSessionObservation("对话摘要文本", null)).isNull();
+        }
+
+        @Test
         @DisplayName("evaluateConversationQuality：空输入短路 / 成功 / 异常")
         void evaluateConversationQuality() {
             assertThat(service.evaluateConversationQuality(null)).isNull();

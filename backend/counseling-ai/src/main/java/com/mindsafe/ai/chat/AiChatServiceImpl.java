@@ -161,7 +161,14 @@ public class AiChatServiceImpl implements AiChatService {
     /** doing/92 Q-005：同步辅助 LLM 调用统一超时（原 4 方法无超时——上游慢速时请求线程悬挂） */
     private static final long AUX_TIMEOUT_SECONDS = 15;
 
+    /** doing/102 Phase B：toC 会话观察提炼（含较长结构化 JSON 输出）单独给更长超时，避免 thinking 模型 14s 左右误杀 */
+    private static final long TOC_OBSERVATION_TIMEOUT_SECONDS = 30;
+
     private String callWithTimeout(java.util.function.Supplier<String> call, String name) {
+        return callWithTimeout(call, name, AUX_TIMEOUT_SECONDS);
+    }
+
+    private String callWithTimeout(java.util.function.Supplier<String> call, String name, long timeoutSeconds) {
         long start = System.currentTimeMillis();
         // BACK-006（doing/95）：静态裸线程池无 TenantContextTaskDecorator——提交时捕获租户上下文，
         // 任务内恢复（mapper 写入触发 fail-fast 拦截时不 500），finally 清理防泄漏
@@ -170,12 +177,12 @@ public class AiChatServiceImpl implements AiChatService {
                     // merge develop：租户上下文由 llmAuxExecutor 的 TenantContextTaskDecorator 传播（AiConfig:234），
                     // BACK-006（doing/95）手动传播随 LLM_AUX_POOL 一并移除，语义不变
                     .supplyAsync(call, llmAuxExecutor)
-                    .get(AUX_TIMEOUT_SECONDS, java.util.concurrent.TimeUnit.SECONDS);
+                    .get(timeoutSeconds, java.util.concurrent.TimeUnit.SECONDS);
             log.debug("{} 完成, length={}", name, result != null ? result.length() : 0);
             logModelCall(null, name, System.currentTimeMillis() - start, "success", null);
             return result;
         } catch (Exception e) {
-            log.error("{} 失败或超时（>{}s）", name, AUX_TIMEOUT_SECONDS, e);
+            log.error("{} 失败或超时（>{}s）", name, timeoutSeconds, e);
             recordLlmAuxFailure(name); // AUD-014
             logModelCall(null, name, System.currentTimeMillis() - start, "error", e.getMessage());
             return null;
@@ -230,6 +237,28 @@ public class AiChatServiceImpl implements AiChatService {
                     .call()
                     .content();
         }, "conversation_insights");
+    }
+
+    /**
+     * doing/102 Phase B：toC 儿童陪伴会话观察提炼（AUX_TOC_001）。
+     * 非临床结构化信号 + 中性会话概述；不做诊断/风险分级，不输出原话/PII。
+     */
+    @Override
+    public String extractTocSessionObservation(String conversationText, String sessionSummary) {
+        if (conversationText == null || conversationText.isBlank()) {
+            return null;
+        }
+        String systemPrompt = promptTemplateService.getTemplate(PromptTemplateService.AUX_TOC_001);
+        return callWithTimeout(() -> {
+            String userPrompt = "会话摘要文本：\n" + conversationText
+                    + "\n\n已有会话摘要：\n" + (sessionSummary == null ? "无" : sessionSummary)
+                    + "\n\n请仅输出严格 JSON（session_summary + observation）：";
+            return chatClient.prompt()
+                    .system(systemPrompt)
+                    .user(userPrompt)
+                    .call()
+                    .content();
+        }, "toc_session_observation", TOC_OBSERVATION_TIMEOUT_SECONDS);
     }
 
     // ===== AI-001/AI-002: LLM-as-Judge 质量评估 =====

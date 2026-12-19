@@ -78,6 +78,9 @@ class PromptTemplateResourcesIntegrityTest {
         assertThat(service.getTemplate(PromptTemplateService.AUX_002)).contains("profile_patch");
         assertThat(service.getTemplate(PromptTemplateService.AUX_003)).contains("empathy_score");
         assertThat(service.getTemplate(PromptTemplateService.AUX_004)).contains("150 字");
+        // doing/102 Phase B：toC 专属观察提炼模板（非临床结构化信号）
+        String tocAux = service.getTemplate(PromptTemplateService.AUX_TOC_001);
+        assertThat(tocAux).contains("session_summary").contains("observation").contains("绝不原样复述");
     }
 
     @Test

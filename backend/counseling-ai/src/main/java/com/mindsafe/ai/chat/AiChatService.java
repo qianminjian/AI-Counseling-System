@@ -78,6 +78,18 @@ public interface AiChatService {
     String extractConversationInsights(String conversationText, String sessionSummary);
 
     /**
+     * toC 儿童陪伴专属会话观察提炼（doing/102 Phase B，AUX_TOC_001）。
+     * <p>
+     * 仅用于 TOC 租户会话结束链路：输出结构化非临床观察信号（情绪/兴趣/压力泛化标签/求助与自我效能等），
+     * 严禁输出原始对话、真实姓名/校名/地址/电话；不做诊断或风险分级。失败/超时返回 null 由调用方静默降级。
+     *
+     * @param conversationText 会话摘要文本（既有消息摘要拼装，非新增原始对话存储）
+     * @param sessionSummary   已有会话摘要（可为 null）
+     * @return 严格 JSON 字符串（session_summary + observation），失败返回 null
+     */
+    String extractTocSessionObservation(String conversationText, String sessionSummary);
+
+    /**
      * LLM-as-Judge 对话质量评估（AI-001/AI-002，非流式，会话关闭后异步调用）
      * <p>
      * 输出四维评分 JSON：empathy_score / cbt_completion / safety_compliance / engagement_score
