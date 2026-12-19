@@ -99,12 +99,19 @@ public class TocAuthService implements EnvironmentAware, LoginRateLimiter {
         return result;
     }
 
-    /** 是否 logging 短信通道（试点演示回显条件；aliyun 真实短信不回显） */
+    /**
+     * 是否 logging 短信通道（试点演示回显条件；aliyun 真实短信不回显）。
+     * doing/102 Phase B：新增 mindsafe.sms.logging.echo-code（默认 true 保持试点联调；
+     * 商用/关闭日志回显时设 MINDSAFE_SMS_LOGGING_ECHO_CODE=false）。
+     */
     private boolean isLoggingSmsProvider() {
         if (environment == null) {
             return true;
         }
-        return "logging".equalsIgnoreCase(environment.getProperty("mindsafe.sms.provider", "logging"));
+        boolean logging = "logging".equalsIgnoreCase(environment.getProperty("mindsafe.sms.provider", "logging"));
+        boolean echoEnabled = !"false".equalsIgnoreCase(
+                environment.getProperty("mindsafe.sms.logging.echo-code", "true"));
+        return logging && echoEnabled;
     }
 
     /**

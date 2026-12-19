@@ -92,6 +92,17 @@ class TocAuthServiceTest {
     }
 
     @Test
+    @DisplayName("sendCode：logging 模式但回显开关关闭（MINDSAFE_SMS_LOGGING_ECHO_CODE=false）→ 不回显验证码")
+    void sendCodeLoggingEchoDisabled() {
+        when(env.getProperty("mindsafe.sms.logging.echo-code", "true")).thenReturn("false");
+
+        var result = service.sendCode("13800138000");
+
+        assertThat(result).doesNotContainKey("code");
+        verify(smsService).sendVerificationCode(eq("13800138000"), anyString(), anyString());
+    }
+
+    @Test
     @DisplayName("sendCode：短信发送失败 → 报错且不占冷却键/验证码")
     void sendCodeSmsFailure() {
         when(smsService.sendVerificationCode(anyString(), anyString(), anyString())).thenReturn(false);

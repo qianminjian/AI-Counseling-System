@@ -97,7 +97,8 @@ public class TocGuardianAlertService {
                 return;
             }
             String message = buildAlertMessage(level, riskCategory);
-            boolean sent = smsService.sendVerificationCode(phone, message, "toC 儿童陪伴安全提醒");
+            String levelLabel = level.severity() >= RiskLevel.RED.severity() ? "紧急关注" : "需要重视";
+            boolean sent = smsService.sendGuardianAlert(phone, levelLabel, message);
             if (sent) {
                 log.info("toC 家长分级预警已触发: profileId={}, level={}, phone={}",
                         profileId, level, PhoneMasker.mask(phone));

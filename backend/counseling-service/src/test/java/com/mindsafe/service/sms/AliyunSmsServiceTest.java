@@ -120,4 +120,61 @@ class AliyunSmsServiceTest {
 
         assertThat(service.sendVerificationCode("13800138000", "123456", "register")).isFalse();
     }
+
+    @Test
+    @DisplayName("Phase B 家长提醒：未配置专用模板 → 拒绝发送（不误用验证码模板），不发起 HTTP")
+    void sendGuardianAlert_withoutTemplate_refuses() throws Exception {
+        assertThat(service.sendGuardianAlert("13800138000", "需要重视", "泛化提醒")).isFalse();
+        org.mockito.Mockito.verify(httpClient, org.mockito.Mockito.never())
+                .send(org.mockito.ArgumentMatchers.any(),
+                        org.mockito.ArgumentMatchers.<HttpResponse.BodyHandler<String>>any());
+    }
+
+    @Test
+    @DisplayName("Phase B 家长提醒：配置专用模板 → 使用 alertTemplateCode + level 变量发送")
+    void sendGuardianAlert_withTemplate_sends() throws Exception {
+        Field f = AliyunSmsService.class.getDeclaredField("alertTemplateCode");
+        f.setAccessible(true);
+        f.set(service, "SMS_ALERT_001");
+        @SuppressWarnings("unchecked")
+        HttpResponse<String> resp = mock(HttpResponse.class);
+        when(resp.statusCode()).thenReturn(200);
+        when(resp.body()).thenReturn("{\"Code\":\"OK\",\"Message\":\"success\"}");
+        stubSend(resp);
+        org.mockito.ArgumentCaptor<java.net.http.HttpRequest> reqCaptor =
+                org.mockito.ArgumentCaptor.forClass(java.net.http.HttpRequest.class);
+
+        assertThat(service.sendGuardianAlert("13800138000", "紧急关注", "泛化提醒")).isTrue();
+
+        org.mockito.Mockito.verify(httpClient).send(reqCaptor.capture(),
+                org.mockito.ArgumentMatchers.<HttpResponse.BodyHandler<String>>any());
+        String sentBody = readBody(reqCaptor.getValue());
+        assertThat(sentBody).contains("SMS_ALERT_001").contains("紧急关注").doesNotContain("SMS_123456");
+    }
+
+    private static String readBody(java.net.http.HttpRequest request) {
+        StringBuilder sb = new StringBuilder();
+        request.bodyPublisher().ifPresent(bp -> bp.subscribe(new java.util.concurrent.Flow.Subscriber<>() {
+            @Override
+            public void onSubscribe(java.util.concurrent.Flow.Subscription subscription) {
+                subscription.request(Long.MAX_VALUE);
+            }
+
+            @Override
+            public void onNext(java.nio.ByteBuffer item) {
+                byte[] bytes = new byte[item.remaining()];
+                item.get(bytes);
+                sb.append(new String(bytes, java.nio.charset.StandardCharsets.UTF_8));
+            }
+
+            @Override
+            public void onError(Throwable throwable) {
+            }
+
+            @Override
+            public void onComplete() {
+            }
+        }));
+        return sb.toString();
+    }
 }

@@ -46,4 +46,15 @@ public class LoggingSmsService implements SmsService {
         log.info("[SMS-DEV-ONLY][生产环境禁用-验证码未真实发送] phone={} | code={} | purpose={}", masked, code, purpose);
         return true;
     }
+
+    /**
+     * doing/102 Phase B：家长安全提醒 logging 通道（仅日志，真实发送切 aliyun 专用模板）。
+     * 文案本身已泛化且无孩子原话/PII；日志不打完整手机号。
+     */
+    @Override
+    public boolean sendGuardianAlert(String phone, String levelLabel, String message) {
+        log.info("[SMS-DEV-ONLY][生产环境禁用-家长安全提醒未真实发送] phone={} | level={} | purpose=toC 儿童陪伴安全提醒",
+                PhoneMasker.mask(phone), levelLabel);
+        return true;
+    }
 }

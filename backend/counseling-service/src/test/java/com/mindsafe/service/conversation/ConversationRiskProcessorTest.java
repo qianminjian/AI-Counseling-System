@@ -294,7 +294,7 @@ class ConversationRiskProcessorTest {
             ConversationRiskProcessor withAlert = new ConversationRiskProcessor(
                     riskDetectorService, semanticRiskClassifier, riskScoreCalculator,
                     new ObjectMapper(), riskEventWriter, new RiskKeywordRegistry(), alertService);
-            UUID tenantId = UUID.randomUUID();
+            UUID tenantId = com.mindsafe.common.tenant.TocTenant.TENANT_ID;
             UUID studentId = UUID.randomUUID();
             SessionState session = new SessionState(
                     UUID.randomUUID(), tenantId, studentId, "sad", "device", "male", null, 4);
@@ -303,6 +303,7 @@ class ConversationRiskProcessorTest {
 
             withAlert.persistRiskEvent(session, risk);
 
+            verify(riskEventWriter).write(any(RiskEvent.class), eq(false)); // TOC 不发学校教师通知
             verify(alertService).notifyRisk(eq(tenantId), eq(studentId), eq(RiskLevel.ORANGE), eq("bullying"));
         }
 

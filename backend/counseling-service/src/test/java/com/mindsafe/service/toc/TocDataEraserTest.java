@@ -5,6 +5,8 @@ import com.mindsafe.domain.mapper.CounselingSessionMapper;
 import com.mindsafe.domain.mapper.EmotionDiaryMapper;
 import com.mindsafe.domain.mapper.LongTermMemoryMapper;
 import com.mindsafe.domain.mapper.MessageSummaryMapper;
+import com.mindsafe.domain.mapper.ModelCallLogMapper;
+import com.mindsafe.domain.mapper.QualityScoreMapper;
 import com.mindsafe.domain.mapper.RelaxationSessionMapper;
 import com.mindsafe.domain.mapper.RiskEventMapper;
 import com.mindsafe.domain.mapper.StudentProfileMapper;
@@ -38,6 +40,8 @@ class TocDataEraserTest {
     private RelaxationSessionMapper relaxationSessionMapper;
     private VoiceprintEmbeddingMapper voiceprintEmbeddingMapper;
     private UserMapper userMapper;
+    private QualityScoreMapper qualityScoreMapper;
+    private ModelCallLogMapper modelCallLogMapper;
     private TocDataEraser eraser;
 
     @BeforeEach
@@ -52,9 +56,12 @@ class TocDataEraserTest {
         relaxationSessionMapper = mock(RelaxationSessionMapper.class);
         voiceprintEmbeddingMapper = mock(VoiceprintEmbeddingMapper.class);
         userMapper = mock(UserMapper.class);
+        qualityScoreMapper = mock(QualityScoreMapper.class);
+        modelCallLogMapper = mock(ModelCallLogMapper.class);
         eraser = new TocDataEraser(messageSummaryMapper, counselingSessionMapper, riskEventMapper,
                 studentProfileMapper, longTermMemoryMapper, consentRecordMapper, emotionDiaryMapper,
-                relaxationSessionMapper, voiceprintEmbeddingMapper, userMapper);
+                relaxationSessionMapper, voiceprintEmbeddingMapper, userMapper,
+                qualityScoreMapper, modelCallLogMapper);
     }
 
     @Test
@@ -85,6 +92,34 @@ class TocDataEraserTest {
         verify(relaxationSessionMapper).delete(any());
         verify(voiceprintEmbeddingMapper).delete(any());
         verify(userMapper).delete(any());
+    }
+
+    @Test
+    @DisplayName("Phase B 隐私擦除：按孩子 sessionId 清理 quality_scores/model_call_logs（此前遗漏的子表）")
+    void eraseSessionChildTables() {
+        UUID profileId = UUID.randomUUID();
+        UUID sessionId = UUID.randomUUID();
+        com.mindsafe.domain.entity.CounselingSession session = new com.mindsafe.domain.entity.CounselingSession();
+        session.setSessionId(sessionId);
+        when(counselingSessionMapper.selectList(any())).thenReturn(java.util.List.of(session));
+        when(qualityScoreMapper.delete(any())).thenReturn(1);
+        when(modelCallLogMapper.delete(any())).thenReturn(2);
+        when(messageSummaryMapper.delete(any())).thenReturn(0);
+        when(counselingSessionMapper.delete(any())).thenReturn(1);
+        when(riskEventMapper.delete(any())).thenReturn(0);
+        when(studentProfileMapper.delete(any())).thenReturn(1);
+        when(longTermMemoryMapper.delete(any())).thenReturn(0);
+        when(consentRecordMapper.delete(any())).thenReturn(1);
+        when(emotionDiaryMapper.delete(any())).thenReturn(0);
+        when(relaxationSessionMapper.delete(any())).thenReturn(0);
+        when(voiceprintEmbeddingMapper.delete(any())).thenReturn(0);
+        when(userMapper.delete(any())).thenReturn(1);
+
+        int total = eraser.eraseProfileData(profileId);
+
+        assertThat(total).isEqualTo(7);
+        verify(qualityScoreMapper).delete(any());
+        verify(modelCallLogMapper).delete(any());
     }
 
     @Test

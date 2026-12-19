@@ -8,6 +8,7 @@ import com.mindsafe.ai.risk.RiskScoreCalculator;
 import com.mindsafe.ai.risk.SemanticRiskClassifier;
 import com.mindsafe.common.dto.risk.RiskDetectionResult;
 import com.mindsafe.common.enums.RiskLevel;
+import com.mindsafe.common.tenant.TocTenant;
 import com.mindsafe.domain.entity.RiskEvent;
 import com.mindsafe.service.risk.RiskEventWriter;
 import com.mindsafe.service.toc.TocGuardianAlertService;
@@ -195,8 +196,11 @@ public class ConversationRiskProcessor {
             log.info("风险评分计算: sessionId={}, score={}, level={}, reasons={}",
                     session.getSessionId(), scoreResult.score(), scoreResult.level(), scoreResult.reasonCodes());
 
-            // S-009（doing/93）：统一写入入口（落库 + 通知义务登记；会话风险需教师通知）
-            riskEventWriter.write(event, true);
+            // S-009（doing/93）：统一写入入口（落库 + 通知义务登记）。
+            // doing/102 Phase B：TOC 租户无学校教师通知链路，改为走家长分级预警（TocGuardianAlertService）；
+            // toB 保持 needsNotify=true（教师通知链路零变化）。
+            boolean needsTeacherNotify = !TocTenant.TENANT_ID.equals(session.getTenantId());
+            riskEventWriter.write(event, needsTeacherNotify);
             log.info("风险事件已持久化: riskEventId={}, level={}, score={}",
                     event.getRiskEventId(), riskResult.level(), scoreResult.score());
             // doing/102：toC 家庭版 ORANGE/RED 家长分级预警（服务内部 fail-safe，不影响风险落库/安全回复）

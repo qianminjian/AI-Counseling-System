@@ -216,11 +216,17 @@ mindsafe:
     # （AliyunSmsService 用 @ConditionalOnProperty(havingValue="aliyun") 接管）。
     # 正式启用短信时审计需复核：.env 同步设置 SMS_PROVIDER=aliyun。
     provider: ${MINDSAFE_SMS_PROVIDER:logging}  # logging | aliyun
+    logging:
+      # doing/102 Phase B：logging 模式是否在登录响应中回显验证码（默认 true 保持试点联调；
+      # 商用/关闭回显设 MINDSAFE_SMS_LOGGING_ECHO_CODE=false；aliyun 模式始终不回显）
+      echo-code: ${MINDSAFE_SMS_LOGGING_ECHO_CODE:true}
     aliyun:
       access-key-id: ${MINDSAFE_SMS_ALIYUN_ACCESS_KEY_ID:}
       access-key-secret: ${MINDSAFE_SMS_ALIYUN_ACCESS_KEY_SECRET:}
       sign-name: ${MINDSAFE_SMS_ALIYUN_SIGN_NAME:}
       template-code: ${MINDSAFE_SMS_ALIYUN_TEMPLATE_CODE:}
+      # doing/102 Phase B：toC 家长安全提醒专用模板（变量 {{level}}；未配置则不发送，不误用验证码模板）
+      alert-template-code: ${MINDSAFE_SMS_ALIYUN_ALERT_TEMPLATE_CODE:}
   # 监护人同意（AUTH-040，PIPL §31）
   consent:
     # false（默认，fail-closed）：age<14 须真实监护人 SMS 闭环；仅显式配置 true 才启用试用自动授予

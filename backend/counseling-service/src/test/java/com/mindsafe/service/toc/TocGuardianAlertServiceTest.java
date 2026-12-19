@@ -56,7 +56,7 @@ class TocGuardianAlertServiceTest {
         when(redisTemplate.opsForValue()).thenReturn(valueOps);
         when(valueOps.setIfAbsent(anyString(), anyString(), any(Duration.class))).thenReturn(true);
         when(encryptionService.decrypt(anyString())).thenReturn("13800138000");
-        when(smsService.sendVerificationCode(anyString(), anyString(), anyString())).thenReturn(true);
+        when(smsService.sendGuardianAlert(anyString(), anyString(), anyString())).thenReturn(true);
 
         TocChildProfile profile = new TocChildProfile();
         profile.setProfileId(profileId);
@@ -77,7 +77,7 @@ class TocGuardianAlertServiceTest {
         service.notifyRisk(UUID.randomUUID(), profileId, RiskLevel.RED, "self_harm");
         service.notifyRisk(TocTenant.TENANT_ID, profileId, RiskLevel.YELLOW, "academic_stress");
 
-        verify(smsService, never()).sendVerificationCode(anyString(), anyString(), anyString());
+        verify(smsService, never()).sendGuardianAlert(anyString(), anyString(), anyString());
         verify(redisTemplate, never()).opsForValue();
     }
 
@@ -87,7 +87,7 @@ class TocGuardianAlertServiceTest {
         service.notifyRisk(TocTenant.TENANT_ID, profileId, RiskLevel.ORANGE, "bullying");
 
         ArgumentCaptor<String> msg = ArgumentCaptor.forClass(String.class);
-        verify(smsService).sendVerificationCode(eq("13800138000"), msg.capture(), eq("toC 儿童陪伴安全提醒"));
+        verify(smsService).sendGuardianAlert(eq("13800138000"), eq("需要重视"), msg.capture());
         assertThat(msg.getValue()).contains("非医疗诊断").contains("400-161-9995");
         assertThat(msg.getValue()).doesNotContain("bull"); // 不含内部类别
         ArgumentCaptor<String> key = ArgumentCaptor.forClass(String.class);
@@ -102,7 +102,7 @@ class TocGuardianAlertServiceTest {
 
         service.notifyRisk(TocTenant.TENANT_ID, profileId, RiskLevel.ORANGE, "thinking");
 
-        verify(smsService, never()).sendVerificationCode(anyString(), anyString(), anyString());
+        verify(smsService, never()).sendGuardianAlert(anyString(), anyString(), anyString());
     }
 
     @Test
@@ -113,18 +113,18 @@ class TocGuardianAlertServiceTest {
 
         service.notifyRisk(TocTenant.TENANT_ID, profileId, RiskLevel.ORANGE, "thinking");
 
-        verify(smsService).sendVerificationCode(eq("13800138000"), anyString(), eq("toC 儿童陪伴安全提醒"));
+        verify(smsService).sendGuardianAlert(eq("13800138000"), eq("需要重视"), anyString());
     }
 
     @Test
     @DisplayName("RED → 紧急预警文案含「立即重视」+ 热线；短信失败不抛出")
     void redAlertAndSmsFailureNoThrow() {
-        when(smsService.sendVerificationCode(anyString(), anyString(), anyString())).thenReturn(false);
+        when(smsService.sendGuardianAlert(anyString(), anyString(), anyString())).thenReturn(false);
 
         service.notifyRisk(TocTenant.TENANT_ID, profileId, RiskLevel.RED, "self_harm");
 
         ArgumentCaptor<String> msg = ArgumentCaptor.forClass(String.class);
-        verify(smsService).sendVerificationCode(eq("13800138000"), msg.capture(), eq("toC 儿童陪伴安全提醒"));
+        verify(smsService).sendGuardianAlert(eq("13800138000"), eq("紧急关注"), msg.capture());
         assertThat(msg.getValue()).contains("立即重视").contains("400-161-9995");
     }
 }

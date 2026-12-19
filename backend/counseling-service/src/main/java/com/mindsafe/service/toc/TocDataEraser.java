@@ -8,6 +8,8 @@ import com.mindsafe.domain.entity.CounselingSession;
 import com.mindsafe.domain.entity.EmotionDiary;
 import com.mindsafe.domain.entity.LongTermMemory;
 import com.mindsafe.domain.entity.MessageSummary;
+import com.mindsafe.domain.entity.ModelCallLog;
+import com.mindsafe.domain.entity.QualityScore;
 import com.mindsafe.domain.entity.RelaxationSession;
 import com.mindsafe.domain.entity.RiskEvent;
 import com.mindsafe.domain.entity.StudentProfile;
@@ -18,6 +20,8 @@ import com.mindsafe.domain.mapper.CounselingSessionMapper;
 import com.mindsafe.domain.mapper.EmotionDiaryMapper;
 import com.mindsafe.domain.mapper.LongTermMemoryMapper;
 import com.mindsafe.domain.mapper.MessageSummaryMapper;
+import com.mindsafe.domain.mapper.ModelCallLogMapper;
+import com.mindsafe.domain.mapper.QualityScoreMapper;
 import com.mindsafe.domain.mapper.RelaxationSessionMapper;
 import com.mindsafe.domain.mapper.RiskEventMapper;
 import com.mindsafe.domain.mapper.StudentProfileMapper;
@@ -53,6 +57,8 @@ public class TocDataEraser {
     private final RelaxationSessionMapper relaxationSessionMapper;
     private final VoiceprintEmbeddingMapper voiceprintEmbeddingMapper;
     private final UserMapper userMapper;
+    private final QualityScoreMapper qualityScoreMapper;
+    private final ModelCallLogMapper modelCallLogMapper;
 
     public TocDataEraser(MessageSummaryMapper messageSummaryMapper,
                          CounselingSessionMapper counselingSessionMapper,
@@ -63,7 +69,9 @@ public class TocDataEraser {
                          EmotionDiaryMapper emotionDiaryMapper,
                          RelaxationSessionMapper relaxationSessionMapper,
                          VoiceprintEmbeddingMapper voiceprintEmbeddingMapper,
-                         UserMapper userMapper) {
+                         UserMapper userMapper,
+                         QualityScoreMapper qualityScoreMapper,
+                         ModelCallLogMapper modelCallLogMapper) {
         this.messageSummaryMapper = messageSummaryMapper;
         this.counselingSessionMapper = counselingSessionMapper;
         this.riskEventMapper = riskEventMapper;
@@ -74,6 +82,8 @@ public class TocDataEraser {
         this.relaxationSessionMapper = relaxationSessionMapper;
         this.voiceprintEmbeddingMapper = voiceprintEmbeddingMapper;
         this.userMapper = userMapper;
+        this.qualityScoreMapper = qualityScoreMapper;
+        this.modelCallLogMapper = modelCallLogMapper;
     }
 
     /**
@@ -88,6 +98,23 @@ public class TocDataEraser {
 
     private int doErase(UUID profileId) {
         int total = 0;
+        // doing/102 Phase B：会话子表（无 student_user_id，只能按该孩子 sessionId 清理）先于会话删除
+        java.util.List<CounselingSession> sessions = counselingSessionMapper.selectList(
+                new LambdaQueryWrapper<CounselingSession>()
+                        .eq(CounselingSession::getTenantId, TocTenant.TENANT_ID)
+                        .eq(CounselingSession::getStudentUserId, profileId));
+        java.util.List<UUID> sessionIds = sessions == null ? java.util.List.of() : sessions.stream()
+                .map(CounselingSession::getSessionId)
+                .filter(java.util.Objects::nonNull)
+                .toList();
+        if (!sessionIds.isEmpty()) {
+            total += qualityScoreMapper.delete(new LambdaQueryWrapper<QualityScore>()
+                    .eq(QualityScore::getTenantId, TocTenant.TENANT_ID)
+                    .in(QualityScore::getSessionId, sessionIds));
+            total += modelCallLogMapper.delete(new LambdaQueryWrapper<ModelCallLog>()
+                    .eq(ModelCallLog::getTenantId, TocTenant.TENANT_ID)
+                    .in(ModelCallLog::getSessionId, sessionIds));
+        }
         total += messageSummaryMapper.delete(new LambdaQueryWrapper<MessageSummary>()
                 .eq(MessageSummary::getTenantId, TocTenant.TENANT_ID)
                 .eq(MessageSummary::getStudentUserId, profileId));
