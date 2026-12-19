@@ -7,7 +7,9 @@ import com.mindsafe.domain.entity.Device;
 import com.mindsafe.domain.mapper.DeviceMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
 
 import javax.crypto.Mac;
@@ -39,20 +41,37 @@ public class DeviceSecurityService {
     /** 请求签名时间戳窗口（±5 分钟，防重放，B-04） */
     private static final long SIGNATURE_WINDOW_MS = 5 * 60 * 1000L;
 
+    /** Nonce 防重放窗口（略大于时间戳窗口，确保窗口内同一 nonce 只能使用一次） */
+    private static final Duration NONCE_TTL = Duration.ofMinutes(10);
+
+    private static final String NONCE_KEY_PREFIX = "device:nonce:";
+
     private final DeviceMapper deviceMapper;
 
     /** 请求签名校验模式（B-04，2026-08-14）：OFF=跳过（固件未就绪默认）/ LOG=有签名必验、无签名放行+WARN / ENFORCE=强制 */
     private final String signatureMode;
 
+    /** Nonce 防重放缓存（可选；Redis 异常 fail-open 并记告警，避免 Redis 故障阻断设备联调） */
+    private final StringRedisTemplate redisTemplate;
+
     /**
-     * 唯一 public 构造器（99-5：单一装配缝，Spring 自动注入无歧义）。
-     * 测试直接传模式参数（如 new DeviceSecurityService(mapper, "OFF")）——
-     * 多构造器（含包私有）在无 @Autowired 时会要求无参构造器（CI 实证），故不留测试缝。
+     * Spring 装配构造器（包含 Redis nonce 防重放缓存）。
      */
+    @Autowired
     public DeviceSecurityService(DeviceMapper deviceMapper,
-                                 @Value("${mindsafe.device.signature-mode:OFF}") String signatureMode) {
+                                 @Value("${mindsafe.device.signature-mode:OFF}") String signatureMode,
+                                 StringRedisTemplate redisTemplate) {
         this.deviceMapper = deviceMapper;
         this.signatureMode = signatureMode == null ? "OFF" : signatureMode;
+        this.redisTemplate = redisTemplate;
+    }
+
+    /**
+     * 无 Redis 测试/兼容构造器（包私有，遵循 99-5 装配纪律：@Service 仅一个 public 构造器）：
+     * 仅做时间戳窗口 + 常量时间 HMAC 校验（nonce 防重放跳过）。
+     */
+    DeviceSecurityService(DeviceMapper deviceMapper, String signatureMode) {
+        this(deviceMapper, signatureMode, null);
     }
 
     /**
@@ -104,7 +123,34 @@ public class DeviceSecurityService {
             return false;
         }
         String expected = sign(body + "|" + timestamp + "|" + nonce, device.getDeviceSecret());
-        return constantTimeEquals(expected, signature);
+        if (!constantTimeEquals(expected, signature)) {
+            return false;
+        }
+        // 发布就绪加固（2026-12-20）：nonce 一次性消费，防 ±5 分钟窗口内捕获签名重放
+        return consumeNonce(deviceCode, nonce);
+    }
+
+    /**
+     * nonce 防重放：同一 deviceCode + nonce 在 10 分钟内只能成功校验一次。
+     * Redis 异常 fail-open（记告警），避免缓存故障阻断设备心跳/续期。
+     */
+    private boolean consumeNonce(String deviceCode, String nonce) {
+        if (redisTemplate == null) {
+            return true;
+        }
+        String key = NONCE_KEY_PREFIX + deviceCode + ":" + nonce;
+        try {
+            Boolean first = redisTemplate.opsForValue().setIfAbsent(key, "1", NONCE_TTL);
+            if (Boolean.FALSE.equals(first)) {
+                log.warn("设备请求签名重放被拒绝（nonce 已使用）: deviceCode={}", deviceCode);
+                return false;
+            }
+            return true;
+        } catch (Exception e) {
+            log.warn("设备 nonce 防重放缓存异常（fail-open 放行）: deviceCode={}, error={}",
+                    deviceCode, e.getMessage());
+            return true;
+        }
     }
 
     /**

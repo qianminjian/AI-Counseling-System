@@ -6,6 +6,10 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.data.redis.core.ValueOperations;
+
+import java.time.Duration;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -264,5 +268,55 @@ class DeviceSecurityServiceTest {
 
         var creds = service.issueCredentials(device);
         assertThat(creds.secret()).hasSize(64); // SHA-256 hex = 64 字符
+    }
+
+    // ===== 发布就绪加固（2026-12-20）：nonce 防重放 =====
+
+    @SuppressWarnings("unchecked")
+    @Test
+    @DisplayName("verifyRequestSignature：同一 deviceCode+nonce 仅首次通过，重放被拒绝")
+    void verifySignatureNonceReplayRejected() {
+        Device device = new Device();
+        device.setDeviceCode(deviceCode);
+        device.setDeviceSecret("0123456789abcdef0123456789abcdef");
+        when(deviceMapper.selectOne(any())).thenReturn(device);
+
+        StringRedisTemplate redis = mock(StringRedisTemplate.class);
+        ValueOperations<String, String> ops = mock(ValueOperations.class);
+        when(redis.opsForValue()).thenReturn(ops);
+        when(ops.setIfAbsent(org.mockito.ArgumentMatchers.eq("device:nonce:" + deviceCode + ":n-replay"),
+                org.mockito.ArgumentMatchers.eq("1"), org.mockito.ArgumentMatchers.any(Duration.class)))
+                .thenReturn(true, false);
+        DeviceSecurityService serviceWithRedis = new DeviceSecurityService(deviceMapper, "ENFORCE", redis);
+
+        String body = "{\"deviceCode\":\"" + deviceCode + "\"}";
+        String ts = String.valueOf(System.currentTimeMillis());
+        String sig = signBody(body, ts, "n-replay", device.getDeviceSecret());
+
+        assertThat(serviceWithRedis.verifyRequestSignature(deviceCode, body, ts, "n-replay", sig)).isTrue();
+        assertThat(serviceWithRedis.verifyRequestSignature(deviceCode, body, ts, "n-replay", sig)).isFalse();
+    }
+
+    @SuppressWarnings("unchecked")
+    @Test
+    @DisplayName("verifyRequestSignature：Redis 异常 fail-open（不阻断设备联调）")
+    void verifySignatureRedisFailureFailOpen() {
+        Device device = new Device();
+        device.setDeviceCode(deviceCode);
+        device.setDeviceSecret("0123456789abcdef0123456789abcdef");
+        when(deviceMapper.selectOne(any())).thenReturn(device);
+
+        StringRedisTemplate redis = mock(StringRedisTemplate.class);
+        ValueOperations<String, String> ops = mock(ValueOperations.class);
+        when(redis.opsForValue()).thenReturn(ops);
+        when(ops.setIfAbsent(org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.anyString(),
+                org.mockito.ArgumentMatchers.any(Duration.class))).thenThrow(new RuntimeException("redis down"));
+        DeviceSecurityService serviceWithRedis = new DeviceSecurityService(deviceMapper, "LOG", redis);
+
+        String body = "{\"deviceCode\":\"" + deviceCode + "\"}";
+        String ts = String.valueOf(System.currentTimeMillis());
+        String sig = signBody(body, ts, "n-fail", device.getDeviceSecret());
+
+        assertThat(serviceWithRedis.verifyRequestSignature(deviceCode, body, ts, "n-fail", sig)).isTrue();
     }
 }
