@@ -1,0 +1,146 @@
+.toc-assessment {
+  min-height: 100vh;
+  padding: 32px;
+  background: var(--ms-bg);
+  box-sizing: border-box;
+
+  &__back {
+    display: block;
+    margin-bottom: 12px;
+    font-size: 14px;
+    color: var(--ms-text-secondary);
+  }
+
+  &__title {
+    display: block;
+    font-size: 24px;
+    font-weight: 700;
+    color: var(--ms-text);
+    margin-bottom: 20px;
+  }
+
+  &__hint {
+    display: block;
+    font-size: 14px;
+    color: var(--ms-text-muted);
+  }
+
+  &__error {
+    display: block;
+    font-size: 13px;
+    color: var(--ms-danger);
+  }
+
+  &__card {
+    background: var(--ms-card);
+    border-radius: var(--ms-radius-card);
+    padding: 20px;
+    margin-bottom: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  &__name {
+    font-size: 16px;
+    font-weight: 600;
+    color: var(--ms-text);
+  }
+
+  &__level {
+    align-self: flex-start;
+    padding: 4px 14px;
+    border-radius: 999px;
+    font-size: 14px;
+    font-weight: 600;
+    background: var(--ms-primary-soft);
+    color: var(--ms-primary);
+
+    &--L3,
+    &--L4 {
+      background: #fff1f0;
+      color: var(--ms-danger);
+    }
+  }
+
+  &__summary {
+    font-size: 15px;
+    line-height: 1.6;
+    color: var(--ms-text);
+  }
+
+  &__section-title {
+    font-size: 16px;
+    font-weight: 600;
+    color: var(--ms-text);
+  }
+
+  &__alert {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 12px;
+    border-radius: var(--ms-radius-control);
+    background: #fff7e6;
+  }
+
+  &__alert-title {
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--ms-danger);
+  }
+
+  &__alert-message {
+    font-size: 13px;
+    line-height: 1.5;
+    color: var(--ms-text-secondary);
+  }
+
+  &__dimension {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 10px 0;
+    border-bottom: 1px solid var(--ms-border-soft);
+
+    &:last-child {
+      border-bottom: none;
+    }
+  }
+
+  &__dimension-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+
+  &__dimension-label {
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--ms-text);
+  }
+
+  &__dimension-status {
+    font-size: 13px;
+    color: var(--ms-primary);
+  }
+
+  &__dimension-detail {
+    font-size: 13px;
+    line-height: 1.5;
+    color: var(--ms-text-muted);
+  }
+
+  &__suggestion {
+    font-size: 14px;
+    line-height: 1.6;
+    color: var(--ms-text);
+  }
+
+  &__disclaimer {
+    display: block;
+    font-size: 12px;
+    line-height: 1.5;
+    color: var(--ms-text-muted);
+  }
+}

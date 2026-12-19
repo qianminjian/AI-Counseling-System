@@ -26,6 +26,8 @@ export const PAGES = [
   'pages/toc-devices/index',
   // doing/85 TOC-007：隐私控制
   'pages/toc-privacy/index',
+  // doing/102：toC 成长观察（陪伴聊天评估结果）
+  'pages/toc-assessment/index',
 ] as const
 
 export const ROUTE_MAP = {
@@ -42,6 +44,8 @@ export const ROUTE_MAP = {
   '/pages/toc-devices/index': '/toc/devices',
   // doing/85 TOC-007：隐私控制
   '/pages/toc-privacy/index': '/toc/privacy',
+  // doing/102：toC 成长观察（陪伴聊天评估结果）
+  '/pages/toc-assessment/index': '/toc/assessment',
 } as const
 
 export function toCustomRoutes(): Record<string, string> {

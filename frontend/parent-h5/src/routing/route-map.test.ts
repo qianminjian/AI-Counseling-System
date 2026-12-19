@@ -21,6 +21,8 @@ describe('ROUTE_MAP（pages 路径 ↔ H5 URL）', () => {
       '/pages/toc-devices/index': '/toc/devices',
       // doing/85 TOC-007：隐私控制
       '/pages/toc-privacy/index': '/toc/privacy',
+      // doing/102：toC 成长观察
+      '/pages/toc-assessment/index': '/toc/assessment',
     })
     const urls = Object.values(ROUTE_MAP)
     expect(new Set(urls).size).toBe(urls.length)

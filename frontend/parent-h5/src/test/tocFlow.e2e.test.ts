@@ -152,7 +152,7 @@ describe('84 ↔ 85 设计承接端到端连通性（自动模拟全链路）', 
     // ===== 阶段 2：85 家庭版承接（账号 → 档案） =====
     const code = await sendTocCode('13800138000')
     expect(code.code).toBe('654321')
-    const session = await tocRegister('13800138000', code.code)
+    const session = await tocRegister('13800138000', code.code ?? '')
     expect(session.familyAccountId).toBe('fam-1')
     await createTocProfile({ nickname: '小明', age: 8 })
     const profiles = await listTocProfiles()
@@ -175,10 +175,10 @@ describe('84 ↔ 85 设计承接端到端连通性（自动模拟全链路）', 
     expect(devices[0].online).toBe(true)
 
     // 远程管理：设置偏好 → 84 配置拉取下发（TOC-006 承接验证点，设备端直连 config/pull）
-    await setTocPreferences('BOBO001', { volume: 60, voicePersona: 'qingyu', dialoguePref: 'gentle' })
+    await setTocPreferences('BOBO001', { volume: 60, voicePersona: 'xiaoxing', dialoguePref: 'gentle' })
     const pullResp = await fetch('/api/v1/device/config/pull?deviceCode=BOBO001')
     const pull = (await pullResp.json()).data
-    expect(pull.preferences).toEqual({ volume: 60, voicePersona: 'qingyu', dialoguePref: 'gentle' })
+    expect(pull.preferences).toEqual({ volume: 60, voicePersona: 'xiaoxing', dialoguePref: 'gentle' })
 
     // ===== 阶段 5：85 隐私控制收口（删除 → 设备回未激活） =====
     const privacy = await getTocPrivacyOverview()

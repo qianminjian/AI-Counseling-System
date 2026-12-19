@@ -10,6 +10,9 @@ import { sessionStorageImpl } from '../platform/storage' // familyAccountId 为 
 /** 登录/注册成功后持久化 toC token（经 TokenStorage 接口落盘，与 request 工厂共享 tocTokens 单例） */
 export function saveTocSession(session: TocSession): void {
   tocTokens.setToken(session.token)
+  if (session.refreshToken) {
+    tocTokens.setRefreshToken(session.refreshToken)
+  }
   sessionStorageImpl.set('toc_family_account_id', session.familyAccountId)
 }
 
@@ -23,6 +26,7 @@ export function clearTocSession(): void {
 
 export interface TocSession {
   token: string
+  refreshToken?: string
   familyAccountId: string
   phone: string
   displayName: string
@@ -39,7 +43,7 @@ export interface TocSendCodeResult {
    * TODO[GATE-TOC-001] 上线门禁锚点：登记见 design/TASK-TRACKER.md TOC-GATE-001；
    *   移除条件 = SMS_PROVIDER=aliyun 接入短信通道。
    */
-  code: string
+  code?: string
 }
 
 export function sendTocCode(phone: string) {
@@ -107,4 +111,39 @@ export function deleteTocPrivacyData() {
     method: 'DELETE',
     headers: { 'X-Confirm': 'CONFIRM' },
   })
+}
+
+// ========== 成长观察（doing/102：陪伴聊天评估结果，非医疗诊断，仅摘要级） ==========
+
+export interface TocAssessmentDimension {
+  key: string
+  label: string
+  status: string
+  detail: string
+}
+
+export interface TocAssessmentAlert {
+  level: string
+  title: string
+  message: string
+  createdAt?: string
+}
+
+export interface TocAssessment {
+  profileId: string
+  nickname: string
+  level: string
+  levelLabel: string
+  summary: string
+  dimensions: TocAssessmentDimension[]
+  alerts: TocAssessmentAlert[]
+  suggestions: string[]
+  disclaimer: string
+  dataWindowDays: number
+  generatedAt?: string
+}
+
+/** 查询孩子「成长观察」（仅本人家庭档案，摘要级，无原始对话） */
+export function getTocAssessment(profileId: string) {
+  return tocRequest<TocAssessment>(apiPath('tocAssessment', { profileId }))
 }

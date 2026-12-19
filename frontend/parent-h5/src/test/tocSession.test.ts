@@ -31,4 +31,12 @@ describe('toc 会话落盘（R-003：走 TokenStorage 接口）', () => {
     saveTocSession({ token: 'tok-3', familyAccountId: 'fam-3', phone: '13700000000', displayName: '测试家长' })
     expect(sessionStorage.getItem('parent_token')).toBe('parent-tok')
   })
+
+  it('saveTocSession 写入 refreshToken → toc_refresh 键（401 自动刷新）', () => {
+    saveTocSession({ token: 'tok-4', refreshToken: 'rt-4', familyAccountId: 'fam-4', phone: '13600000000', displayName: '测试家长' })
+    expect(sessionStorage.getItem('toc_token')).toBe('tok-4')
+    expect(sessionStorage.getItem('toc_refresh')).toBe('rt-4')
+    clearTocSession()
+    expect(sessionStorage.getItem('toc_refresh')).toBeNull()
+  })
 })

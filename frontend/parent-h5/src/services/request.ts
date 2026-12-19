@@ -21,7 +21,13 @@ export const parentRequest = createPlatformRequest({
   storage: createPlatformTokens('parent_', sessionStorageImpl),
 })
 
-/** 家庭账号身份请求工厂（Bearer toc_ token） */
+/** 家庭账号身份请求工厂（Bearer toc_ token；401 刷新失败 → toC 登录页，不误跳校园家长登录） */
 export const tocRequest = createPlatformRequest({
   storage: tocTokens,
+  onSessionExpired: (): never => {
+    tocTokens.clear()
+    sessionStorageImpl.remove('toc_family_account_id')
+    window.location.assign('/parent/toc/login')
+    throw new Error('登录已过期，请重新登录')
+  },
 })
