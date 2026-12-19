@@ -27,6 +27,8 @@ import com.mindsafe.domain.mapper.UserMapper;
 import com.mindsafe.service.knowledge.RagAdvisorService;
 import com.mindsafe.service.memory.ThemeEvolutionEngine;
 import com.mindsafe.service.profile.StudentProfileService;
+import com.mindsafe.service.toc.TocAssessmentService;
+import com.mindsafe.service.toc.TocSupportPolicy;
 import com.mindsafe.service.conversation.strategy.NudgeStrategy;
 import com.mindsafe.service.conversation.strategy.RiskResponseStrategy;
 import com.mindsafe.service.usage.UsageTimeLimitService;
@@ -34,6 +36,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import reactor.core.publisher.Flux;
 
 import java.time.Duration;
@@ -95,6 +99,9 @@ public class ConversationServiceImpl implements ConversationService {
     /** 每轮上下文组装单点（S-002；P1-2 抽离：年级+画像+记忆+联盟+简报） */
     private final RoundContextAssembler roundContextAssembler;
 
+    /** doing/102 Phase B：toC 成长观察等级（仅用于会话初始化支持等级；可为 null 测试缝） */
+    private final TocAssessmentService tocAssessmentService;
+
     public ConversationServiceImpl(AiChatService aiChatService,
                                    ConversationRiskProcessor riskProcessor,
                                    CounselingSessionStore sessionStore,
@@ -117,7 +124,8 @@ public class ConversationServiceImpl implements ConversationService {
                                    NudgeDecisionModel nudgeDecisionModel,
                                    ReplyEmotionResolver replyEmotionResolver,
                                    HighSensitivityCategories highSensitivityCategories,
-                                   RoundContextAssembler roundContextAssembler) {
+                                   RoundContextAssembler roundContextAssembler,
+                                   TocAssessmentService tocAssessmentService) {
         this.aiChatService = aiChatService;
         this.riskProcessor = riskProcessor;
         this.sessionStore = sessionStore;
@@ -141,11 +149,19 @@ public class ConversationServiceImpl implements ConversationService {
         this.replyEmotionResolver = replyEmotionResolver;
         this.nudgeProperties = nudgeProperties;
         this.roundContextAssembler = roundContextAssembler;
+        this.tocAssessmentService = tocAssessmentService;
     }
 
     @Transactional
     @Override
     public SessionInfo createSession(UUID tenantId, UUID studentUserId, String emotionTag, String channel) {
+        return createSession(tenantId, studentUserId, emotionTag, channel, null);
+    }
+
+    @Transactional
+    @Override
+    public SessionInfo createSession(UUID tenantId, UUID studentUserId, String emotionTag, String channel,
+                                     String mode) {
         // 1. 持久化会话到 DB
         CounselingSession entity = CounselingSession.create(tenantId, studentUserId, emotionTag, channel);
         sessionStore.insert(entity);
@@ -180,6 +196,19 @@ public class ConversationServiceImpl implements ConversationService {
         SessionState newState = new SessionState(
                 sessionId, tenantId, studentUserId, emotionTag, channel, gender, expressionDepth, grade);
         newState.setPseudonym(pseudonym);  // CTX-Agent：身份简报用
+        // doing/102 Phase B：toC 会话初始化支持等级（L0~L4）与会话模式（失败降级不阻塞会话）
+        if (TocTenant.TENANT_ID.equals(tenantId)) {
+            newState.setTocSessionMode(TocSupportPolicy.normalizeSessionMode(mode));
+            String level = TocSupportPolicy.LEVEL_L0;
+            try {
+                if (tocAssessmentService != null) {
+                    level = tocAssessmentService.levelOf(studentUserId);
+                }
+            } catch (Exception e) {
+                log.warn("toC 支持等级初始化失败（降级 L0）: student={}, error={}", studentUserId, e.getMessage());
+            }
+            newState.setTocSupportLevel(TocSupportPolicy.normalizeLevel(level));
+        }
         sessionStateStore.save(tenantId, sessionId, newState);
         log.info("会话创建: sessionId={}, student={}, emotion={}, grade={}, expressionDepth={}",
                 sessionId, studentUserId, emotionTag, grade, expressionDepth);
@@ -396,9 +425,21 @@ public class ConversationServiceImpl implements ConversationService {
         if (!ragContext.isEmpty()) {
             log.info("RAG 参考知识已注入: sessionId={}, contextLen={}", sessionId, ragContext.length());
         }
+        // doing/102 Phase B：toC 支持等级 = max(会话初始等级, 当轮风险等级)：ORANGE→L3 / RED 或安全模式→L4
+        String tocSupportLevel = null;
+        String tocSessionMode = null;
+        if (TocTenant.TENANT_ID.equals(session.getTenantId())) {
+            String baseLevel = TocSupportPolicy.normalizeLevel(session.getTocSupportLevel());
+            String liveLevel = (session.inSafetyMode() || fusedLevel == RiskLevel.RED)
+                    ? TocSupportPolicy.LEVEL_L4
+                    : TocSupportPolicy.fromRiskLevel(fusedLevel);
+            tocSupportLevel = TocSupportPolicy.higher(baseLevel, liveLevel);
+            tocSessionMode = TocSupportPolicy.normalizeSessionMode(session.getTocSessionMode());
+        }
         PromptAssemblyService.AssembledPrompt assembled = promptAssemblyService.assembleMainPrompt(
                 session.getTenantId(), session.getStudentUserId(), effectiveGrade, session.getEmotionTag(),
-                promptOrchestrationService.toTemplateVariables(strategy), stageMark, ragContext, session.getGender());
+                promptOrchestrationService.toTemplateVariables(strategy), stageMark, ragContext, session.getGender(),
+                tocSupportLevel, tocSessionMode);
         String systemPromptContent = assembled.content();
 
         CounselingSession dbSession = sessionStore.findById(sessionId);
@@ -533,13 +574,21 @@ public class ConversationServiceImpl implements ConversationService {
 
         // ARCH-010 D4：SYS_001 + 语言模板 + TSK_004 与主链路同一版本路由，组装收敛 PromptAssemblyService（ARCH-001 C1）；
         // contextBrief 由 chatProactive 追加到 system 层尾部（recency bias），此处不拼入
+        String tocSupportLevel = null;
+        String tocSessionMode = null;
+        if (TocTenant.TENANT_ID.equals(session.getTenantId())) {
+            String liveLevel = session.getMaxRiskSeverity() >= RiskLevel.RED.severity() ? TocSupportPolicy.LEVEL_L4
+                    : session.getMaxRiskSeverity() >= RiskLevel.ORANGE.severity() ? TocSupportPolicy.LEVEL_L3 : null;
+            tocSupportLevel = TocSupportPolicy.higher(session.getTocSupportLevel(), liveLevel);
+            tocSessionMode = TocSupportPolicy.normalizeSessionMode(session.getTocSessionMode());
+        }
         String systemPromptContent = promptAssemblyService.assembleNudgePrompt(
                 session.getTenantId(), session.getStudentUserId(), effectiveGrade,
                 session.getEmotionTag(), Map.of(
                         "silence_seconds", String.valueOf(silenceSeconds),
                         "warmth_level", String.valueOf(decision.warmthLevel()),
                         "direction", decision.direction()
-                ), session.getGender());
+                ), session.getGender(), tocSupportLevel, tocSessionMode);
 
         // T5/BA-09：原子护栏放行 + 计数（Redis 独立键 Lua；并发下防双发/丢失更新，真值以 Lua 判定为准）
         // 快照 markNudged 已删（BA-09：快照字段降级展示，不再参与真值写入）
@@ -615,6 +664,19 @@ public class ConversationServiceImpl implements ConversationService {
         SessionState rebuilt = new SessionState(
                 sessionId, tenantId, studentUserId, null, entity.getChannel(), gender, expressionDepth, grade);
         rebuilt.setPseudonym(pseudonym);
+        // doing/102 Phase B：Redis 状态过期重建时恢复 toC 支持等级（模式回落默认 companion_chat）
+        if (TocTenant.TENANT_ID.equals(tenantId)) {
+            rebuilt.setTocSessionMode(TocSupportPolicy.MODE_COMPANION);
+            String level = TocSupportPolicy.LEVEL_L0;
+            try {
+                if (tocAssessmentService != null) {
+                    level = tocAssessmentService.levelOf(studentUserId);
+                }
+            } catch (Exception e) {
+                log.debug("重建会话状态：toC 支持等级读取失败（降级 L0）: {}", e.getMessage());
+            }
+            rebuilt.setTocSupportLevel(TocSupportPolicy.normalizeLevel(level));
+        }
         // 历史轮次恢复（DB 已落库轮次），避免 turn 归零导致 nudge 护栏/滚动摘要间隔语义漂移
         if (entity.getTurnCount() != null) {
             rebuilt.setTurnCount(entity.getTurnCount());
@@ -667,9 +729,6 @@ public class ConversationServiceImpl implements ConversationService {
         aiChatService.clearMemory(sessionId);
         log.info("会话结束: sessionId={}, turns={}", sessionId, session.getTurnCount());
 
-        // 异步生成 AI 会话摘要（摘要完成后触发 PROF-003 画像 LLM 提炼）
-        messageSummaryService.generateSummaryAsync(tenantId, sessionId, session.getStudentUserId());
-
         // 同步更新学生画像（BACK-005，doing/95：注释如实声明——设计 09 承诺异步，
         // 但画像写入依赖本会话情绪快照且与 endSession 同一事务，异步化将引入并发覆盖与事务边界风险；
         // 当前同步执行，内部 catch-all 降级不影响主流程；会话结束时延影响由汇总/分析瘦身控制）
@@ -678,6 +737,25 @@ public class ConversationServiceImpl implements ConversationService {
                 .filter(Objects::nonNull)
                 .toList();
         profileService.updateProfile(session.getTenantId(), session.getStudentUserId(), voiceEmotions);
+
+        // 异步生成 AI 会话摘要（摘要完成后触发 PROF-003 画像 LLM 提炼 / toC 观察提炼）。
+        // doing/102 Phase B：在事务提交后触发（afterCommit），避免异步线程看不到本次画像落库，
+        // 也避免未提交事务与隐私删除并发时产生过期数据；无事务同步上下文（单测/直调）保持立即执行。
+        final UUID summaryTenantId = tenantId;
+        final UUID summarySessionId = sessionId;
+        final UUID summaryStudentUserId = session.getStudentUserId();
+        Runnable triggerSummary = () -> messageSummaryService.generateSummaryAsync(
+                summaryTenantId, summarySessionId, summaryStudentUserId);
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    triggerSummary.run();
+                }
+            });
+        } else {
+            triggerSummary.run();
+        }
 
         // RISK-204 / ORCH-008 / PROF-024：会话结束分析（趋势+效果量化，BACK-005：同步执行、内部降级不阻塞主流程）
         try {

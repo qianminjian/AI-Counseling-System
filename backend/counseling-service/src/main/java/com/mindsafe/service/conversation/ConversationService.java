@@ -19,6 +19,13 @@ public interface ConversationService {
     SessionInfo createSession(UUID tenantId, UUID studentUserId, String emotionTag, String channel);
 
     /**
+     * 创建会话（doing/102 Phase B：toC 可选会话模式；toB 忽略 mode，行为与 4 参一致）。
+     */
+    default SessionInfo createSession(UUID tenantId, UUID studentUserId, String emotionTag, String channel, String mode) {
+        return createSession(tenantId, studentUserId, emotionTag, channel);
+    }
+
+    /**
      * 发送消息并获取 AI 流式回复（纯文本）
      *
      * @param studentUserId 调用方身份（会话归属校验，防跨会话劫持）

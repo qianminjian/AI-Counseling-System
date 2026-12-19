@@ -54,8 +54,9 @@ public class ChatController {
         TenantContext ctx = SecuritySupport.requireContext(authentication);
         // F10：监护人同意门禁已下沉 GuardianConsentGate 切面（service 层强制，消除漏调风险）
 
-        SessionInfo response = conversationService.createSession(
-                ctx.tenantId(), ctx.userId(), request.emotionTag(), request.channel());
+        SessionInfo response = (request.mode() == null || request.mode().isBlank())
+                ? conversationService.createSession(ctx.tenantId(), ctx.userId(), request.emotionTag(), request.channel())
+                : conversationService.createSession(ctx.tenantId(), ctx.userId(), request.emotionTag(), request.channel(), request.mode());
         return ApiResponse.ok(response);
     }
 

@@ -161,10 +161,56 @@ class PromptAssemblyServiceTest {
             assertThat(prompt.content()).isEqualTo("【陪伴系统】\n\n【语言】\n\n【风格】\n\n【情绪】\n\n【RAG】");
             verify(promptVersionService).resolve(eq(tocTenant), eq("TOC_001"), eq(STUDENT_ID),
                     org.mockito.ArgumentMatchers.argThat(vars ->
-                            "companion_chat".equals(vars.get("session_mode"))
+                            vars.get("session_mode") != null && vars.get("session_mode").startsWith("companion_chat")
+                                    && vars.get("support_guidance") != null && vars.get("support_guidance").contains("平稳成长")
                                     && vars.get("family_policy") != null
                                     && vars.get("family_policy").contains("陪伴")));
             verify(cbtStageRouter, never()).stageDirective(any());
+        }
+
+        @Test
+        @DisplayName("doing/102 Phase B TOC：L3 支持等级 + knowledge 模式 → 安全优先覆盖玩法模式")
+        void assembleMain_tocPhaseB_safetyOverridesMode() {
+            UUID tocTenant = com.mindsafe.common.tenant.TocTenant.TENANT_ID;
+            when(promptVersionService.resolve(eq(tocTenant), eq("TOC_001"), eq(STUDENT_ID), any()))
+                    .thenReturn(resolved("【陪伴系统】"));
+            when(promptVersionService.resolveRaw(eq(tocTenant), eq("LANG_001"), eq(STUDENT_ID)))
+                    .thenReturn(resolved("【语言】"));
+            when(promptVersionService.resolve(eq(tocTenant), eq("GENDER_STYLE_NEUTRAL_LOW"), eq(STUDENT_ID), any()))
+                    .thenReturn(resolved("【风格】"));
+            when(promptVersionService.resolve(eq(tocTenant), eq("EMO_001"), eq(STUDENT_ID), any()))
+                    .thenReturn(resolved("【情绪】"));
+
+            service.assembleMainPrompt(tocTenant, STUDENT_ID, 2, "sad", Map.of(), mockStageMark(),
+                    "", null, "L3", "knowledge");
+
+            verify(promptVersionService).resolve(eq(tocTenant), eq("TOC_001"), eq(STUDENT_ID),
+                    org.mockito.ArgumentMatchers.argThat(vars ->
+                            vars.get("session_mode").contains("安全优先")
+                                    && vars.get("support_guidance").contains("安全优先")
+                                    && !vars.get("support_guidance").contains("L0")));
+        }
+
+        @Test
+        @DisplayName("doing/102 Phase B TOC：L2 温和支持 + song 模式与 L0 knowledge 模式注入")
+        void assembleMain_tocPhaseB_l2AndModes() {
+            UUID tocTenant = com.mindsafe.common.tenant.TocTenant.TENANT_ID;
+            when(promptVersionService.resolve(eq(tocTenant), eq("TOC_001"), eq(STUDENT_ID), any()))
+                    .thenReturn(resolved("【陪伴系统】"));
+            when(promptVersionService.resolveRaw(eq(tocTenant), eq("LANG_001"), eq(STUDENT_ID)))
+                    .thenReturn(resolved("【语言】"));
+            when(promptVersionService.resolve(eq(tocTenant), eq("GENDER_STYLE_NEUTRAL_LOW"), eq(STUDENT_ID), any()))
+                    .thenReturn(resolved("【风格】"));
+            when(promptVersionService.resolve(eq(tocTenant), eq("EMO_001"), eq(STUDENT_ID), any()))
+                    .thenReturn(resolved("【情绪】"));
+
+            service.assembleMainPrompt(tocTenant, STUDENT_ID, 2, "sad", Map.of(), mockStageMark(),
+                    "", null, "L2", "song");
+
+            verify(promptVersionService).resolve(eq(tocTenant), eq("TOC_001"), eq(STUDENT_ID),
+                    org.mockito.ArgumentMatchers.argThat(vars ->
+                            vars.get("session_mode").startsWith("song")
+                                    && vars.get("support_guidance").contains("温和支持")));
         }
     }
 

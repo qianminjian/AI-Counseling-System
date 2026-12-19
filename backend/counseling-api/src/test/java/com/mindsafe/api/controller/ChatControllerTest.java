@@ -64,6 +64,14 @@ class ChatControllerTest {
         }
 
         @Test
+        @DisplayName("Phase B createSession 携带可选 mode → 透传 5 参（toC 会话模式）")
+        void createSessionWithMode() {
+            controller.createSession(new CreateSessionRequest("happy", "device", "knowledge"), authentication);
+
+            verify(conversationService).createSession(tenantId, studentId, "happy", "device", "knowledge");
+        }
+
+        @Test
         @DisplayName("sendMessage 放行（纯文本走无语音重载）")
         void sendMessageAllowed() {
             when(conversationService.sendMessageStream(eq(tenantId), eq(studentId), eq(sessionId), anyString()))

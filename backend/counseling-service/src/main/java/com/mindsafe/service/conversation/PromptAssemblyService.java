@@ -4,6 +4,7 @@ import com.mindsafe.ai.cbt.CbtStageRouter;
 import com.mindsafe.ai.prompt.PromptTemplateService;
 import com.mindsafe.common.tenant.TocTenant;
 import com.mindsafe.service.prompt.PromptVersionService;
+import com.mindsafe.service.toc.TocSupportPolicy;
 import org.springframework.stereotype.Service;
 
 import java.util.HashMap;
@@ -52,8 +53,20 @@ public class PromptAssemblyService {
     public AssembledPrompt assembleMainPrompt(UUID tenantId, UUID studentUserId, int effectiveGrade,
                                               String emotionTag, Map<String, String> emoTemplateVars,
                                               CbtStageRouter.StageMark stageMark, String ragContext, String gender) {
+        return assembleMainPrompt(tenantId, studentUserId, effectiveGrade, emotionTag, emoTemplateVars,
+                stageMark, ragContext, gender, null, null);
+    }
+
+    /**
+     * 主链路组装（doing/102 Phase B 扩展）：额外携带 toC 支持等级与会话模式（仅 TOC 租户生效；toB 忽略）。
+     */
+    public AssembledPrompt assembleMainPrompt(UUID tenantId, UUID studentUserId, int effectiveGrade,
+                                              String emotionTag, Map<String, String> emoTemplateVars,
+                                              CbtStageRouter.StageMark stageMark, String ragContext, String gender,
+                                              String tocSupportLevel, String tocSessionMode) {
         boolean tocFamily = TocTenant.TENANT_ID.equals(tenantId);
-        PromptVersionService.ResolvedPrompt sysResolved = resolveSys(tenantId, studentUserId, effectiveGrade, emotionTag);
+        PromptVersionService.ResolvedPrompt sysResolved = resolveSys(tenantId, studentUserId, effectiveGrade,
+                emotionTag, tocSupportLevel, tocSessionMode);
         PromptVersionService.ResolvedPrompt langResolved = promptVersionService.resolveRaw(
                 tenantId, langKeyOf(effectiveGrade), studentUserId);
         PromptVersionService.ResolvedPrompt styleResolved = promptVersionService.resolve(
@@ -90,7 +103,16 @@ public class PromptAssemblyService {
      */
     public String assembleNudgePrompt(UUID tenantId, UUID studentUserId, int effectiveGrade,
                                       String emotionTag, Map<String, String> nudgeTemplateVars, String gender) {
-        PromptVersionService.ResolvedPrompt sysResolved = resolveSys(tenantId, studentUserId, effectiveGrade, emotionTag);
+        return assembleNudgePrompt(tenantId, studentUserId, effectiveGrade, emotionTag, nudgeTemplateVars,
+                gender, null, null);
+    }
+
+    /** 暖场链路组装（doing/102 Phase B 扩展）：toC 支持等级/会话模式同主链路。 */
+    public String assembleNudgePrompt(UUID tenantId, UUID studentUserId, int effectiveGrade,
+                                      String emotionTag, Map<String, String> nudgeTemplateVars, String gender,
+                                      String tocSupportLevel, String tocSessionMode) {
+        PromptVersionService.ResolvedPrompt sysResolved = resolveSys(tenantId, studentUserId, effectiveGrade,
+                emotionTag, tocSupportLevel, tocSessionMode);
         PromptVersionService.ResolvedPrompt langResolved = promptVersionService.resolveRaw(
                 tenantId, langKeyOf(effectiveGrade), studentUserId);
         PromptVersionService.ResolvedPrompt styleResolved = promptVersionService.resolve(
@@ -103,14 +125,22 @@ public class PromptAssemblyService {
 
     /** SYS_001 版本路由（DB 优先 + A/B 灰度，AI-005/ARCH-010 D4）；toC 租户走 SYS_TOC_001（doing/102） */
     private PromptVersionService.ResolvedPrompt resolveSys(UUID tenantId, UUID studentUserId,
-                                                           int effectiveGrade, String emotionTag) {
+                                                           int effectiveGrade, String emotionTag,
+                                                           String tocSupportLevel, String tocSessionMode) {
         boolean tocFamily = TocTenant.TENANT_ID.equals(tenantId);
         Map<String, String> vars = new HashMap<>();
         vars.put("grade_level", gradeLevelOf(effectiveGrade));
         vars.put("emotion_tag", emotionTag != null ? emotionTag : "");
         vars.put("school_policy", tocFamily ? TOC_FAMILY_POLICY : DEFAULT_SCHOOL_POLICY);
         vars.put("family_policy", tocFamily ? TOC_FAMILY_POLICY : DEFAULT_SCHOOL_POLICY);
-        vars.put("session_mode", tocFamily ? "companion_chat" : "normal_counseling");
+        if (tocFamily) {
+            String level = TocSupportPolicy.normalizeLevel(tocSupportLevel);
+            vars.put("session_mode", TocSupportPolicy.sessionModePrompt(tocSessionMode, level));
+            vars.put("support_guidance", TocSupportPolicy.supportGuidance(level));
+        } else {
+            vars.put("session_mode", "normal_counseling");
+            vars.put("support_guidance", "");
+        }
         return promptVersionService.resolve(tenantId,
                 tocFamily ? PromptTemplateService.KEY_SYS_TOC_001 : PromptTemplateService.KEY_SYS_001,
                 studentUserId, vars);

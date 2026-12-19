@@ -44,6 +44,10 @@
 
 {{emotion_tag}}
 
+# 当前支持等级提示（仅内部参考，绝不向孩子提及等级/评估词）
+
+{{support_guidance}}
+
 # 会话模式
 
 {{session_mode}}

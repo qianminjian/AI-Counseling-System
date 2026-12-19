@@ -79,6 +79,10 @@ public class SessionState {
     private Boolean ttsMuted;       // TTS 朗读是否被用户关闭（null=未知/未传）
     private Boolean wakeEnabled;    // 语音唤醒是否开启（null=未知/未传）
 
+    // ===== doing/102 Phase B：toC 儿童陪伴支持等级与会话模式（仅 TOC 租户；toB 为 null） =====
+    private String tocSupportLevel; // L0~L4（创建会话时由成长观察初始化；当轮风险可临时提升，不写回快照）
+    private String tocSessionMode;  // companion_chat | story | knowledge | song
+
     /** Jackson 反序列化需要无参构造 */
     public SessionState() {}
 
@@ -235,6 +239,10 @@ public class SessionState {
     public void setTtsMuted(Boolean ttsMuted) { this.ttsMuted = ttsMuted; }
     public Boolean getWakeEnabled() { return wakeEnabled; }
     public void setWakeEnabled(Boolean wakeEnabled) { this.wakeEnabled = wakeEnabled; }
+    public String getTocSupportLevel() { return tocSupportLevel; }
+    public void setTocSupportLevel(String tocSupportLevel) { this.tocSupportLevel = tocSupportLevel; }
+    public String getTocSessionMode() { return tocSessionMode; }
+    public void setTocSessionMode(String tocSessionMode) { this.tocSessionMode = tocSessionMode; }
 
     /** 更新个人信息（仅当新值非空时覆盖；超过容量上限拒绝新增 key，防无限膨胀） */
     public void updatePersonalInfo(String key, String value) {

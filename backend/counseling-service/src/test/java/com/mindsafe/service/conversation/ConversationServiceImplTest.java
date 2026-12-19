@@ -34,6 +34,7 @@ import com.mindsafe.service.profile.StudentProfileService;
 import com.mindsafe.service.conversation.strategy.RiskResponseStrategy;
 import com.mindsafe.service.prompt.PromptVersionService;
 import com.mindsafe.service.quality.ConversationQualityService;
+import com.mindsafe.service.toc.TocAssessmentService;
 import com.mindsafe.service.usage.UsageTimeLimitService;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.BeforeEach;
@@ -91,6 +92,7 @@ class ConversationServiceImplTest {
     private SessionEndAnalyticsService sessionEndAnalyticsService;
     private RedisSessionStateStore sessionStateStore;
     private ConversationContextAgent contextAgent;
+    private TocAssessmentService tocAssessmentService;
 
     // ARCH-001 C1：新拆分组件（个人信息提取/提示词组装/主题关键词），真实实例走真实接线
     private PersonalInfoExtractor personalInfoExtractor;
@@ -133,6 +135,7 @@ class ConversationServiceImplTest {
         sessionEndAnalyticsService = mock(SessionEndAnalyticsService.class);
         sessionStateStore = mock(RedisSessionStateStore.class);
         contextAgent = mock(ConversationContextAgent.class);
+        tocAssessmentService = mock(TocAssessmentService.class);
         // ARCH-001 C1：真实实例走真实接线（纯规则/组装无副作用）
         personalInfoExtractor = new PersonalInfoExtractor();
         themeEvolutionEngine = new ThemeEvolutionEngine();
@@ -198,7 +201,7 @@ class ConversationServiceImplTest {
                         false, "", 1, "", new org.springframework.core.env.StandardEnvironment());
         messageSummaryService = new MessageSummaryService(messageSummaryMapper, sessionStore,
                 aiChatService, plainEnc, conversationQualityService, profileExtractorService, longTermMemoryService,
-                new ObjectMapper(), new SimpleMeterRegistry(), sessionStateStore);
+                new ObjectMapper(), new SimpleMeterRegistry(), sessionStateStore, null);
 
         service = new ConversationServiceImpl(aiChatService,
                 riskProcessor, sessionStore,
@@ -215,7 +218,41 @@ class ConversationServiceImplTest {
                 personalInfoExtractor, promptAssemblyService, themeEvolutionEngine, new NudgeProperties(),
                 new NudgeDecisionModel(), new ReplyEmotionResolver(), new HighSensitivityCategories(new RiskKeywordRegistry()),
                 // P1-2：上下文组装单点（S-002）——与主类共享同一组 mock
-                new RoundContextAssembler(profileService, longTermMemoryService, allianceEnhancer, contextAgent));
+                new RoundContextAssembler(profileService, longTermMemoryService, allianceEnhancer, contextAgent),
+                tocAssessmentService);
+    }
+
+    @Test
+    @DisplayName("Phase B TOC 会话：按成长观察等级初始化支持等级（L2）与模式（knowledge），非法模式回落默认")
+    void createSession_tocInitializesSupportLevelAndMode() {
+        UUID tocStudent = UUID.randomUUID();
+        User user = new User();
+        user.setPseudonym("小明");
+        user.setGender("male");
+        user.setGradeCode("3");
+        when(userMapper.selectById(tocStudent)).thenReturn(user);
+        when(profileService.getExpressionDepth(com.mindsafe.common.tenant.TocTenant.TENANT_ID, tocStudent))
+                .thenReturn(null);
+        when(tocAssessmentService.levelOf(tocStudent)).thenReturn("L2");
+
+        SessionInfo info = service.createSession(com.mindsafe.common.tenant.TocTenant.TENANT_ID,
+                tocStudent, "happy", "device", "knowledge");
+        SessionState state = testSessionStore.get(info.sessionId());
+        assertThat(state.getTocSupportLevel()).isEqualTo("L2");
+        assertThat(state.getTocSessionMode()).isEqualTo("knowledge");
+
+        SessionInfo fallback = service.createSession(com.mindsafe.common.tenant.TocTenant.TENANT_ID,
+                tocStudent, "happy", "device", "invalid-mode");
+        assertThat(testSessionStore.get(fallback.sessionId()).getTocSessionMode()).isEqualTo("companion_chat");
+
+        User toBUser = new User();
+        toBUser.setPseudonym("小红");
+        when(userMapper.selectById(studentId)).thenReturn(toBUser);
+        when(profileService.getExpressionDepth(tenantId, studentId)).thenReturn(null);
+        SessionInfo toB = service.createSession(tenantId, studentId, "happy", "web", "knowledge");
+        SessionState toBState = testSessionStore.get(toB.sessionId());
+        assertThat(toBState.getTocSupportLevel()).isNull();
+        assertThat(toBState.getTocSessionMode()).isNull();
     }
 
     /** createSession 并捕获内部生成的 sessionId */
@@ -395,7 +432,7 @@ class ConversationServiceImplTest {
                     new PromptOrchestrationService(new EntryMoodStrategyResolver(), new EmotionStateMachine()),
                     new MessageSummaryService(messageSummaryMapper, sessionStore,
                             aiChatService, keyedEnc, conversationQualityService, profileExtractorService, longTermMemoryService,
-                            new ObjectMapper(), new SimpleMeterRegistry(), sessionStateStore),
+                            new ObjectMapper(), new SimpleMeterRegistry(), sessionStateStore, null),
                     crisisHotlineProvider,
                     cbtStageRouter,
                 sessionEndAnalyticsService, sessionStateStore,
@@ -403,7 +440,8 @@ class ConversationServiceImplTest {
                 personalInfoExtractor, promptAssemblyService, themeEvolutionEngine, new NudgeProperties(),
                 new NudgeDecisionModel(), new ReplyEmotionResolver(), new HighSensitivityCategories(new RiskKeywordRegistry()),
                 // P1-2：上下文组装单点（S-002）——复用类级 mock
-                new RoundContextAssembler(profileService, longTermMemoryService, allianceEnhancer, contextAgent));
+                new RoundContextAssembler(profileService, longTermMemoryService, allianceEnhancer, contextAgent),
+                tocAssessmentService);
 
             User user = new User();
             user.setPseudonym("小明");
