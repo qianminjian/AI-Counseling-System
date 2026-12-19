@@ -501,4 +501,11 @@ docker compose -f docker-compose.monitoring.yml up -d
 - **变更**：同步最新 `backend/`（含 `AUX_TOC_001`、`TocObservationService`、`TocSupportPolicy`、趋势/周报接口、观察/预警/隐私修复）、`deploy/docker-compose.prod.yml`（新增可选 env 透传）与 `tests/e2e/toc-device-sim.py`；`docker compose build backend` 成功、`up -d backend` 重建容器 healthy；**无新增 Flyway 迁移/schema 变更**。
 - **新增可选配置（无需立即修改 `.env`）**：`MINDSAFE_SMS_ALIYUN_ALERT_TEMPLATE_CODE`（Aliyun 家长安全提醒专用模板，变量 `level`；未配置不误发）、`MINDSAFE_SMS_LOGGING_ECHO_CODE`（默认 true 保持试点回显；商用设 false 或切 aliyun）。
 - **验证**：`tests/e2e/toc-device-sim.py --base-url https://yun.gxjugu.com` **PASS=46 FAIL=0**（新增趋势/周报/mode/RED 风险场景）；`--keep` 专项确认 `toc_observations` 观察落库、日志 `toC 会话观察已合并`、家长安全提醒 logging；隐私删除后等待 12s 查库 `orphan_profiles=0`；详见 `reports/toc-phase-b-2026-12-19.md`。
-- **注意事项**：远程为共享服务器，继续使用片段式 nginx（不要跑 `deploy.sh sync_host_nginx`）；`voice-service` 镜像仍在构建中；真实短信需提供阿里云凭证与专用模板。
+- **注意事项**：远程为共享服务器，继续使用片段式 nginx（不要跑 `deploy.sh sync_host_nginx`）；~~`voice-service` 镜像仍在构建中~~ → **2026-12-20 已启动 healthy 并完成 `/voice/analyze` 真实 ASR/SER 验证**；真实短信需提供阿里云凭证与专用模板。
+
+### 2026-12-20 发布就绪加固增量部署记录（doing/102 TOC-UP-007，DOC-133）
+
+- **部署方式**：rsync 最新 `backend/` 到远程 `/guju/mindsafe/backend` → `cd /guju/mindsafe/deploy && docker compose -p mindsafe --env-file .env -f docker-compose.prod.yml build backend && ... up -d --no-build backend`（`logs/build-backend-final.rc=0`）；`mindsafe-backend` healthy（`/actuator/health` 200）；无 schema 变更（V50 不变）。
+- **语音服务**：远程已有镜像 `mindsafe/voice-service:local`（2.32GB）执行 `docker compose -p mindsafe ... up -d --no-build voice-service`；容器 `mindsafe-voice` healthy（ASR=dashscope + SER=emotion2vec+ 模型自动下载到 `deploy/cache/modelscope` 并加载完成）。
+- **验证**：`python3 tests/e2e/toc-device-sim.py --base-url https://yun.gxjugu.com --wav <16k_mono.wav>` **PASS=64 FAIL=0**；`voice/analyze` 真实 ASR `text_len=13` + neutral 情绪；TTS 200；多孩选择/续期防重放/隐私删除后旧家长与孩子 token 401、旧 refresh 401、config pull 无 children/preferences；专项确认 Redis `chat:memory`/`session:state`/`usage:time`/`toc:guardian-alert` 与 TOC 业务表残留 0；详见 `reports/toc-release-readiness-2026-12-20.md`。
+- **注意事项**：远程共享服务器继续片段式 nginx；真实短信/加密开关/CI 两项既有失败（`postgresql-client-16`、`torch 2.6.0` CVE）需负责人决策/授权；`SMS_PROVIDER=logging` 与 `ENCRYPTION_ENABLED=false` 仍为 UAT 配置。
