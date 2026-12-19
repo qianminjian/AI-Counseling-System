@@ -139,6 +139,16 @@ class GlobalExceptionHandlerTest {
     }
 
     @Test
+    @DisplayName("HttpMediaTypeNotAcceptableException：406（不再落兜底 500）")
+    void handleNotAcceptable() {
+        ApiResponse<Void> resp = handler.handleNotAcceptable(
+                new org.springframework.web.HttpMediaTypeNotAcceptableException("No acceptable representation"));
+
+        assertThat(resp.code()).isEqualTo(ErrorCode.PARAM_INVALID.code());
+        assertThat(resp.message()).contains("响应格式");
+    }
+
+    @Test
     @DisplayName("NoResourceFoundException：404 资源不存在")
     void handleNoResource() {
         NoResourceFoundException e = new NoResourceFoundException(org.springframework.http.HttpMethod.GET, "/api/v1/x");

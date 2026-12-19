@@ -46,17 +46,20 @@ public class TocFamilyService {
     /** 创建档案（P2-3，doing/97：入参类型化为 TocChildProfileCreateDTO，替代裸 Map；联动影子用户+同意） */
     @Transactional
     public TocChildProfile createProfile(UUID familyAccountId, TocChildProfileCreateDTO dto) {
-        String nickname = dto.nickname();
-        if (nickname == null || nickname.isBlank()) {
-            throw new BizException(ErrorCode.PARAM_INVALID, "昵称必填");
+        if (dto == null) {
+            throw new BizException(ErrorCode.PARAM_INVALID, "请求体不能为空");
         }
+        String nickname = requireNickname(dto.nickname());
+        validateAge(dto.age());
+        String gender = normalizeGender(dto.gender());
+        String interests = validateInterests(dto.interests());
         TocChildProfile profile = new TocChildProfile();
         profile.setProfileId(UUID.randomUUID());
         profile.setFamilyAccountId(familyAccountId);
-        profile.setNickname(nickname.trim());
+        profile.setNickname(nickname);
         profile.setAge(dto.age());
-        profile.setGender(dto.gender());
-        profile.setInterests(dto.interests());
+        profile.setGender(gender);
+        profile.setInterests(interests);
         Instant now = Instant.now();
         profile.setCreatedAt(now);
         profile.setUpdatedAt(now);
@@ -69,23 +72,89 @@ public class TocFamilyService {
     @Transactional
     public TocChildProfile updateProfile(UUID familyAccountId, UUID profileId, Map<String, Object> body) {
         TocChildProfile profile = requireOwned(familyAccountId, profileId);
-        String nickname = stringValue(body.get("nickname"));
-        if (nickname != null && !nickname.isBlank()) {
-            profile.setNickname(nickname.trim());
+        if (body == null) {
+            throw new BizException(ErrorCode.PARAM_INVALID, "请求体不能为空");
+        }
+        if (body.containsKey("nickname")) {
+            profile.setNickname(requireNickname(stringValue(body.get("nickname"))));
         }
         if (body.containsKey("age")) {
-            profile.setAge(intValue(body.get("age")));
+            Integer age = parseAge(body.get("age"));
+            validateAge(age);
+            profile.setAge(age);
         }
         if (body.containsKey("gender")) {
-            profile.setGender(stringValue(body.get("gender")));
+            profile.setGender(normalizeGender(stringValue(body.get("gender"))));
         }
         if (body.containsKey("interests")) {
-            profile.setInterests(stringValue(body.get("interests")));
+            profile.setInterests(validateInterests(stringValue(body.get("interests"))));
         }
         profile.setUpdatedAt(Instant.now());
         profileMapper.updateById(profile);
         identityService.ensureForProfile(profile);
         return profile;
+    }
+
+    // ===== 发布就绪加固（2026-12-20）：入参边界校验（避免落库超列长/非法值 500） =====
+
+    private static String requireNickname(String raw) {
+        if (raw == null || raw.isBlank()) {
+            throw new BizException(ErrorCode.PARAM_INVALID, "昵称必填");
+        }
+        String nickname = raw.trim();
+        if (nickname.length() > 50) {
+            throw new BizException(ErrorCode.PARAM_INVALID, "昵称不能超过 50 个字符");
+        }
+        return nickname;
+    }
+
+    private static void validateAge(Integer age) {
+        if (age != null && (age < 1 || age > 18)) {
+            throw new BizException(ErrorCode.PARAM_INVALID, "年龄需在 1-18 之间");
+        }
+    }
+
+    private static Integer parseAge(Object value) {
+        if (value == null) {
+            return null;
+        }
+        if (value instanceof Number number) {
+            return number.intValue();
+        }
+        String text = String.valueOf(value).trim();
+        if (text.isEmpty()) {
+            return null;
+        }
+        try {
+            return Integer.parseInt(text);
+        } catch (NumberFormatException e) {
+            throw new BizException(ErrorCode.PARAM_INVALID, "年龄格式不正确");
+        }
+    }
+
+    private static String normalizeGender(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return null;
+        }
+        String normalized = raw.trim().toUpperCase();
+        return switch (normalized) {
+            case "MALE", "FEMALE", "UNSPECIFIED" -> normalized;
+            default -> throw new BizException(ErrorCode.PARAM_INVALID, "性别取值不合法（MALE/FEMALE/UNSPECIFIED）");
+        };
+    }
+
+    private static String validateInterests(String raw) {
+        if (raw == null) {
+            return null;
+        }
+        String trimmed = raw.trim();
+        if (trimmed.isEmpty()) {
+            return null;
+        }
+        if (trimmed.length() > 500) {
+            throw new BizException(ErrorCode.PARAM_INVALID, "兴趣内容不能超过 500 个字符");
+        }
+        return trimmed;
     }
 
     /** 删除档案（归属校验；先擦除该孩子的 toC 对话数据/影子用户/同意记录再删档案）。 */
@@ -114,16 +183,5 @@ public class TocFamilyService {
 
     private static String stringValue(Object value) {
         return value == null ? null : String.valueOf(value);
-    }
-
-    private static Integer intValue(Object value) {
-        if (value == null) {
-            return null;
-        }
-        try {
-            return Integer.parseInt(String.valueOf(value));
-        } catch (NumberFormatException e) {
-            return null;
-        }
     }
 }

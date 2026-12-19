@@ -183,6 +183,44 @@ class TocAuthServiceTest {
     }
 
     @Test
+    @DisplayName("发布就绪加固：register/login 非法手机号直接拒绝（不写限流键）")
+    void loginAndRegisterValidatePhone() {
+        assertThatThrownBy(() -> service.login("abc", "123456"))
+                .isInstanceOf(BizException.class)
+                .hasMessageContaining("手机号");
+        assertThatThrownBy(() -> service.register("1380013800", "123456"))
+                .isInstanceOf(BizException.class)
+                .hasMessageContaining("手机号");
+        org.mockito.Mockito.verify(redisTemplate, never()).opsForValue();
+    }
+
+    @Test
+    @DisplayName("发布就绪加固：验证码连续错误 5 次锁定并清除验证码")
+    void verifyCodeTooManyAttemptsInvalidatesCode() {
+        when(valueOps.get("toccode:13800138000")).thenReturn("654321");
+        when(valueOps.increment("toccode:13800138000:attempts")).thenReturn(5L);
+
+        assertThatThrownBy(() -> service.login("13800138000", "123456"))
+                .isInstanceOf(BizException.class)
+                .hasMessageContaining("次数过多");
+        verify(redisTemplate).delete("toccode:13800138000");
+        verify(redisTemplate).delete("toccode:13800138000:attempts");
+    }
+
+    @Test
+    @DisplayName("发布就绪加固：并发重复注册唯一约束冲突 → 业务错误而非 500")
+    void registerConcurrentDuplicate() {
+        when(valueOps.get("toccode:13800138000")).thenReturn("123456");
+        when(accountMapper.selectOne(any())).thenReturn(null);
+        when(accountMapper.insert(any(TocFamilyAccount.class)))
+                .thenThrow(new org.springframework.dao.DuplicateKeyException("dup"));
+
+        assertThatThrownBy(() -> service.register("13800138000", "123456"))
+                .isInstanceOf(BizException.class)
+                .hasMessageContaining("已注册");
+    }
+
+    @Test
     @DisplayName("login：禁用账号拒绝")
     void loginDisabled() {
         when(valueOps.get("toccode:13800138000")).thenReturn("123456");

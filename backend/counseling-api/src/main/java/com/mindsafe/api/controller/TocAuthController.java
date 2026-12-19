@@ -36,6 +36,9 @@ public class TocAuthController {
     /** 发送验证码（注册/登录共用，匿名） */
     @PostMapping("/send-code")
     public ApiResponse<Map<String, Object>> sendCode(@RequestBody PhoneCodeRequest body) {
+        if (body == null) {
+            throw new BizException(ErrorCode.PARAM_INVALID, "请求体不能为空");
+        }
         String phone = body.phone();
         try {
             return ApiResponse.ok(tocAuthService.sendCode(phone));
@@ -47,6 +50,9 @@ public class TocAuthController {
     /** 注册：手机号 + 验证码 → 家庭账号 + token */
     @PostMapping("/register")
     public ApiResponse<Map<String, Object>> register(@RequestBody RegisterRequest body) {
+        if (body == null) {
+            throw new BizException(ErrorCode.PARAM_INVALID, "请求体不能为空");
+        }
         String phone = body.phone();
         String code = body.code();
         try {
@@ -60,6 +66,9 @@ public class TocAuthController {
     /** 登录：手机号 + 验证码 → token */
     @PostMapping("/login")
     public ApiResponse<Map<String, Object>> login(@RequestBody RegisterRequest body) {
+        if (body == null) {
+            throw new BizException(ErrorCode.PARAM_INVALID, "请求体不能为空");
+        }
         String phone = body.phone();
         String code = body.code();
         try {

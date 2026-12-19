@@ -65,6 +65,46 @@ class TocFamilyServiceTest {
     }
 
     @Test
+    @DisplayName("发布就绪加固：超长昵称/非法年龄/非法性别/超长兴趣 → PARAM_INVALID（避免落库 500）")
+    void createValidationRejectsInvalidInput() {
+        assertThatThrownBy(() -> service.createProfile(accountId,
+                new TocChildProfileCreateDTO("名".repeat(51), 8, "MALE", null)))
+                .isInstanceOf(BizException.class)
+                .extracting(e -> ((BizException) e).getErrorCode())
+                .isEqualTo(ErrorCode.PARAM_INVALID);
+        assertThatThrownBy(() -> service.createProfile(accountId,
+                new TocChildProfileCreateDTO("小明", 99, "MALE", null)))
+                .isInstanceOf(BizException.class)
+                .hasMessageContaining("年龄");
+        assertThatThrownBy(() -> service.createProfile(accountId,
+                new TocChildProfileCreateDTO("小明", 8, "UNKNOWN", null)))
+                .isInstanceOf(BizException.class)
+                .hasMessageContaining("性别");
+        assertThatThrownBy(() -> service.createProfile(accountId,
+                new TocChildProfileCreateDTO("小明", 8, "MALE", "兴".repeat(501))))
+                .isInstanceOf(BizException.class)
+                .hasMessageContaining("500");
+    }
+
+    @Test
+    @DisplayName("发布就绪加固：更新请求体为空/年龄格式非法 → PARAM_INVALID")
+    void updateValidation() {
+        TocChildProfile p = ownedProfile();
+        when(profileMapper.selectById(p.getProfileId())).thenReturn(p);
+        assertThatThrownBy(() -> service.updateProfile(accountId, p.getProfileId(), null))
+                .isInstanceOf(BizException.class)
+                .hasMessageContaining("请求体");
+        assertThatThrownBy(() -> service.updateProfile(accountId, p.getProfileId(),
+                Map.of("age", "abc")))
+                .isInstanceOf(BizException.class)
+                .hasMessageContaining("年龄格式");
+        assertThatThrownBy(() -> service.updateProfile(accountId, p.getProfileId(),
+                Map.of("gender", "x")))
+                .isInstanceOf(BizException.class)
+                .hasMessageContaining("性别");
+    }
+
+    @Test
     @DisplayName("create：创建成功并归属当前账号")
     void createOk() {
         TocChildProfile p = service.createProfile(accountId,

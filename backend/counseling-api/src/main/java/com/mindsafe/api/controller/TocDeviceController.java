@@ -3,6 +3,8 @@ package com.mindsafe.api.controller;
 import com.mindsafe.api.security.JwtAuthenticationFilter.TenantContext;
 import com.mindsafe.api.security.SecuritySupport;
 import com.mindsafe.common.dto.ApiResponse;
+import com.mindsafe.common.dto.ErrorCode;
+import com.mindsafe.common.exception.BizException;
 import com.mindsafe.service.toc.TocDeviceService;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
@@ -34,13 +36,19 @@ public class TocDeviceController {
         return ApiResponse.ok(tocDeviceService.createBindCode(deviceCode, operator(auth)));
     }
 
-    /** 家庭绑定：body = {code, profileId?} */
+    /** 家庭绑定：body = {code, profileId?}（类型化 record：非法 UUID 由消息转换器统一转 400） */
     @PostMapping("/{deviceCode}/bind")
     public ApiResponse<Map<String, Object>> bind(Authentication auth, @PathVariable String deviceCode,
-                                                 @RequestBody Map<String, Object> body) {
-        UUID profileId = body.get("profileId") == null ? null : UUID.fromString(String.valueOf(body.get("profileId")));
-        return ApiResponse.ok(tocDeviceService.bind(accountId(auth), deviceCode, profileId,
-                String.valueOf(body.get("code")), operator(auth)));
+                                                 @RequestBody BindRequest body) {
+        if (body == null) {
+            throw new BizException(ErrorCode.PARAM_INVALID, "请求体不能为空");
+        }
+        return ApiResponse.ok(tocDeviceService.bind(accountId(auth), deviceCode, body.profileId(),
+                body.code(), operator(auth)));
+    }
+
+    /** 家庭绑定请求体 */
+    public record BindRequest(String code, UUID profileId) {
     }
 
     /** 解绑 */

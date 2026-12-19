@@ -45,7 +45,7 @@ class TocDeviceControllerTest {
                 .thenReturn(Map.of("status", "ONLINE_BOUND"));
 
         var response = controller.bind(auth, "K7M2P9XW4AQ",
-                Map.of("code", "123456", "profileId", profileId.toString()));
+                new TocDeviceController.BindRequest("123456", profileId));
 
         assertThat(response.code()).isEqualTo(0);
         assertThat(response.data().get("status")).isEqualTo("ONLINE_BOUND");
@@ -60,9 +60,18 @@ class TocDeviceControllerTest {
                 familyAccountId.toString()))
                 .thenThrow(new IllegalArgumentException("验证码错误"));
         // AD-007：异常上抛由 GlobalExceptionHandler 统一转 400
-        assertThatThrownBy(() -> controller.bind(auth, "K7M2P9XW4AQ", Map.of("code", "000000")))
+        assertThatThrownBy(() -> controller.bind(auth, "K7M2P9XW4AQ",
+                new TocDeviceController.BindRequest("000000", null)))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("验证码");
+    }
+
+    @Test
+    @DisplayName("bind：请求体为空 → 400")
+    void bindNullBodyRejected() {
+        assertThatThrownBy(() -> controller.bind(auth, "K7M2P9XW4AQ", null))
+                .isInstanceOf(com.mindsafe.common.exception.BizException.class)
+                .hasMessageContaining("请求体");
     }
 
     @Test

@@ -16,6 +16,7 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
+import org.springframework.web.HttpMediaTypeNotAcceptableException;
 import org.springframework.web.HttpRequestMethodNotSupportedException;
 
 /**
@@ -89,7 +90,15 @@ public class GlobalExceptionHandler {
                 "参数 " + e.getName() + " 格式不正确（期望 " + (e.getRequiredType() != null ? e.getRequiredType().getSimpleName() : "未知") + "）");
     }
 
-    /** HTTP 方法不允许（如对只读端点发写请求）→ 405，不再落兜底 500 */
+    /** 请求响应格式不可接受（如 SSE 端点携带 Accept: application/json）→ 406，不再落兜底 500 */
+    @ExceptionHandler(HttpMediaTypeNotAcceptableException.class)
+    @ResponseStatus(HttpStatus.NOT_ACCEPTABLE)
+    public ApiResponse<Void> handleNotAcceptable(HttpMediaTypeNotAcceptableException e) {
+        log.warn("响应格式不可接受: {}", e.getMessage());
+        return ApiResponse.error(ErrorCode.PARAM_INVALID.code(), "请求的响应格式不受支持");
+    }
+
+    /** HTTP 方法不允许（如对只读端点发 POST）→ 405，不再落兜底 500 */
     @ExceptionHandler(HttpRequestMethodNotSupportedException.class)
     @ResponseStatus(HttpStatus.METHOD_NOT_ALLOWED)
     public ApiResponse<Void> handleMethodNotAllowed(HttpRequestMethodNotSupportedException e) {

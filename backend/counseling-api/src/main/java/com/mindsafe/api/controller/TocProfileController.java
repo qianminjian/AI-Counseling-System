@@ -54,6 +54,9 @@ public class TocProfileController {
     @PutMapping("/{profileId}")
     public ApiResponse<TocChildProfileVO> update(Authentication auth, @PathVariable UUID profileId,
                                                @RequestBody Map<String, Object> body) {
+        if (body == null) {
+            throw new BizException(ErrorCode.PARAM_INVALID, "请求体不能为空");
+        }
         try {
             return ApiResponse.ok(TocChildProfileVO.from(tocFamilyService.updateProfile(accountId(auth), profileId, body)));
         } catch (IllegalArgumentException e) {

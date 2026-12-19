@@ -11,6 +11,7 @@ import com.mindsafe.service.security.FieldEncryptionService;
 import com.mindsafe.service.sms.SmsService;
 import org.springframework.context.EnvironmentAware;
 import org.springframework.core.env.Environment;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
 
@@ -40,6 +41,11 @@ public class TocAuthService implements EnvironmentAware, LoginRateLimiter {
 
     /** 重发冷却 */
     private static final Duration RESEND_COOLDOWN = Duration.ofSeconds(60);
+
+    /** 同一验证码最多校验失败次数（发布就绪加固：防 6 位验证码爆破） */
+    private static final int MAX_CODE_ATTEMPTS = 5;
+
+    private static final String PHONE_REGEX = "^1\\d{10}$";
 
     /** 登录/注册速率限制（P1） */
     private static final String RATE_KEY_PREFIX = "ratelimit:toc:auth:";
@@ -71,10 +77,8 @@ public class TocAuthService implements EnvironmentAware, LoginRateLimiter {
      * 验证码明文仅 dev/test profile 回显（P0-3：生产接入短信通道后无回显）。
      */
     public Map<String, Object> sendCode(String phone) {
+        validatePhone(phone);
         rateLimitCheck(phone);
-        if (phone == null || !phone.matches("^1\\d{10}$")) {
-            throw new BizException(ErrorCode.PARAM_INVALID, "手机号格式非法");
-        }
         String cooldownKey = CODE_KEY_PREFIX + phone + ":cd";
         String lastSent = redisTemplate.opsForValue().get(cooldownKey);
         if (lastSent != null) {
@@ -87,6 +91,7 @@ public class TocAuthService implements EnvironmentAware, LoginRateLimiter {
             throw new BizException(ErrorCode.INTERNAL_ERROR, "短信发送失败，请稍后重试");
         }
         redisTemplate.opsForValue().set(CODE_KEY_PREFIX + phone, code, CODE_TTL);
+        redisTemplate.delete(CODE_KEY_PREFIX + phone + ":attempts");
         redisTemplate.opsForValue().set(cooldownKey, String.valueOf(System.currentTimeMillis()), RESEND_COOLDOWN);
 
         Map<String, Object> result = new LinkedHashMap<>();
@@ -119,6 +124,7 @@ public class TocAuthService implements EnvironmentAware, LoginRateLimiter {
      * P0-4：手机号经 FieldEncryptionService 加密后存储（ENCRYPTION_ENABLED=false 时明文透传）。
      */
     public TocFamilyAccount register(String phone, String code) {
+        validatePhone(phone);
         rateLimitCheck(phone);
         verifyCode(phone, code);
         String encryptedPhone = encryptionService.encrypt(phone);
@@ -134,7 +140,12 @@ public class TocAuthService implements EnvironmentAware, LoginRateLimiter {
         Instant now = Instant.now();
         account.setCreatedAt(now);
         account.setUpdatedAt(now);
-        accountMapper.insert(account);
+        try {
+            accountMapper.insert(account);
+        } catch (DuplicateKeyException e) {
+            // 并发注册唯一约束兜底：转业务错误（原会落兜底 500）
+            throw new BizException(ErrorCode.PARAM_INVALID, "该手机号已注册，请直接登录");
+        }
         // 响应/会话使用明文手机号（控制器与 TocAuthProvider 负责脱敏）；库内保持加密值
         account.setPhone(phone);
         return account;
@@ -145,6 +156,7 @@ public class TocAuthService implements EnvironmentAware, LoginRateLimiter {
      * P0-4：查询前对输入手机号执行与存储时相同的 encrypt 操作匹配。
      */
     public TocFamilyAccount login(String phone, String code) {
+        validatePhone(phone);
         rateLimitCheck(phone);
         verifyCode(phone, code);
         TocFamilyAccount account = accountMapper.selectOne(
@@ -180,11 +192,33 @@ public class TocAuthService implements EnvironmentAware, LoginRateLimiter {
         if (code == null || !code.matches("^\\d{6}$")) {
             throw new BizException(ErrorCode.PARAM_INVALID, "验证码为 6 位数字");
         }
-        String expected = redisTemplate.opsForValue().get(CODE_KEY_PREFIX + phone);
-        if (expected == null || !expected.equals(code)) {
+        String codeKey = CODE_KEY_PREFIX + phone;
+        String attemptsKey = codeKey + ":attempts";
+        String expected = redisTemplate.opsForValue().get(codeKey);
+        if (expected == null) {
             throw new BizException(ErrorCode.PARAM_INVALID, "验证码错误或已过期");
         }
-        redisTemplate.delete(CODE_KEY_PREFIX + phone);
+        if (!expected.equals(code)) {
+            Long attempts = redisTemplate.opsForValue().increment(attemptsKey);
+            if (attempts != null && attempts == 1L) {
+                redisTemplate.expire(attemptsKey, CODE_TTL);
+            }
+            long failed = attempts == null ? 1L : attempts;
+            if (failed >= MAX_CODE_ATTEMPTS) {
+                redisTemplate.delete(codeKey);
+                redisTemplate.delete(attemptsKey);
+                throw new BizException(ErrorCode.PARAM_INVALID, "验证码错误次数过多，请重新获取");
+            }
+            throw new BizException(ErrorCode.PARAM_INVALID, "验证码错误或已过期");
+        }
+        redisTemplate.delete(codeKey);
+        redisTemplate.delete(attemptsKey);
+    }
+
+    private static void validatePhone(String phone) {
+        if (phone == null || !phone.matches(PHONE_REGEX)) {
+            throw new BizException(ErrorCode.PARAM_INVALID, "手机号格式非法");
+        }
     }
 
     private static String maskPhone(String phone) {
@@ -211,6 +245,9 @@ public class TocAuthService implements EnvironmentAware, LoginRateLimiter {
 
     /** P1 速率限制：同一手机号每分钟最多 10 次认证请求 */
     private void rateLimitCheck(String phone) {
+        if (phone == null) {
+            throw new BizException(ErrorCode.PARAM_INVALID, "手机号格式非法");
+        }
         String key = RATE_KEY_PREFIX + phone;
         Long count = redisTemplate.opsForValue().increment(key);
         if (count == 1) {

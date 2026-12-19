@@ -48,6 +48,9 @@ public class TocPreferenceController {
     @PutMapping
     public ApiResponse<Map<String, Object>> set(Authentication auth, @PathVariable String deviceCode,
                                                 @RequestBody Map<String, Object> body) {
+        if (body == null) {
+            throw new BizException(ErrorCode.PARAM_INVALID, "请求体不能为空");
+        }
         UUID familyAccountId = accountId(auth);
         tocDeviceService.requireFamilyDevice(familyAccountId, deviceCode);
         Integer volume;
