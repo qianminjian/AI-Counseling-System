@@ -10,6 +10,7 @@ import com.mindsafe.domain.entity.TocFamilyAccount;
 import com.mindsafe.domain.mapper.TocChildProfileMapper;
 import com.mindsafe.domain.mapper.TocFamilyAccountMapper;
 import com.mindsafe.service.audit.AuditLogService;
+import com.mindsafe.service.device.DevicePreferenceService;
 import com.mindsafe.service.security.FieldEncryptionService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -42,19 +43,23 @@ public class TocPrivacyService {
     private final AuditLogService auditLogService;
     private final TocDataEraser dataEraser;
     private final FieldEncryptionService encryptionService;
+    /** 隐私删除同步清理全部设备偏好（含解绑失败设备） */
+    private final DevicePreferenceService preferenceService;
 
     public TocPrivacyService(TocFamilyAccountMapper accountMapper,
                              TocChildProfileMapper profileMapper,
                              TocDeviceService tocDeviceService,
                              AuditLogService auditLogService,
                              TocDataEraser dataEraser,
-                             FieldEncryptionService encryptionService) {
+                             FieldEncryptionService encryptionService,
+                             DevicePreferenceService preferenceService) {
         this.accountMapper = accountMapper;
         this.profileMapper = profileMapper;
         this.tocDeviceService = tocDeviceService;
         this.auditLogService = auditLogService;
         this.dataEraser = dataEraser;
         this.encryptionService = encryptionService;
+        this.preferenceService = preferenceService;
     }
 
     /** 数据清单预览（账号/档案数/设备数，TOC-007 查看）。 */
@@ -101,6 +106,8 @@ public class TocPrivacyService {
                         familyAccountId, deviceCode, e.getMessage());
             }
         }
+        // 1.5 兜底清理该家庭全部设备偏好（含解绑失败/设备已不存在的场景，防隐私删除残留与跨家庭泄漏）
+        preferenceService.deleteByFamilyAccount(familyAccountId);
 
         // 2. 删除全部孩子档案（先擦除 toC 对话数据/影子用户/同意记录，再删档案）
         List<TocChildProfile> profiles = profileMapper.selectList(

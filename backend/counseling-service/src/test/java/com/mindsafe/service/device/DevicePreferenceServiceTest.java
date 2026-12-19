@@ -83,16 +83,42 @@ class DevicePreferenceServiceTest {
     }
 
     @Test
-    @DisplayName("preferencesForPull：设备配置下发（匿名通道按 deviceCode 查）")
+    @DisplayName("preferencesForPull：设备配置下发按 deviceCode + ACTIVE 家庭双条件查询")
     void preferencesForPullOk() {
         DevicePreference existing = new DevicePreference();
         existing.setVolume(50);
         existing.setVoicePersona("qingyu");
         when(preferenceMapper.selectOne(any())).thenReturn(existing);
 
-        Map<String, Object> prefs = service.preferencesForPull(deviceCode);
+        Map<String, Object> prefs = service.preferencesForPull(deviceCode, familyAccountId);
 
         assertThat(prefs.get("volume")).isEqualTo(50);
         assertThat(prefs.get("voicePersona")).isEqualTo("qingyu");
+    }
+
+    @Test
+    @DisplayName("发布就绪加固：preferencesForPull 缺失家庭/设备返回 null（不按设备码全局泄漏）")
+    void preferencesForPullRequiresFamily() {
+        assertThat(service.preferencesForPull(deviceCode, null)).isNull();
+        assertThat(service.preferencesForPull(null, familyAccountId)).isNull();
+    }
+
+    @Test
+    @DisplayName("发布就绪加固：超长 voicePersona/dialoguePref 拒绝（防数据库 500）")
+    void setRejectsOverlongText() {
+        assertThatThrownBy(() -> service.setPreferences(familyAccountId, deviceCode, 50, "x".repeat(33), null))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("32");
+        assertThatThrownBy(() -> service.setPreferences(familyAccountId, deviceCode, 50, null, "y".repeat(65)))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("64");
+    }
+
+    @Test
+    @DisplayName("发布就绪加固：解绑/隐私删除清理家庭设备偏好")
+    void deletePreferences() {
+        service.deletePreferences(familyAccountId, deviceCode);
+        service.deleteByFamilyAccount(familyAccountId);
+        verify(preferenceMapper, org.mockito.Mockito.times(2)).delete(any());
     }
 }

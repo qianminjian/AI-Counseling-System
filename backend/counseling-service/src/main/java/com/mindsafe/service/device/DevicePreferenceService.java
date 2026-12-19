@@ -45,12 +45,21 @@ public class DevicePreferenceService {
     }
 
     /**
-     * 设置偏好（家庭归属 upsert）：音量 0-100 校验。
+     * 设置偏好（家庭归属 upsert）：音量 0-100 校验 + 字符串长度校验（发布就绪加固：
+     * 超长字段直接 400，避免落库超列长 500；音色语义合法性由 VoicePersonaResolver 兜底）。
      */
     public Map<String, Object> setPreferences(UUID familyAccountId, String deviceCode,
                                               Integer volume, String voicePersona, String dialoguePref) {
         if (volume != null && (volume < 0 || volume > 100)) {
             throw new IllegalArgumentException("音量范围为 0-100");
+        }
+        String persona = normalizeText(voicePersona);
+        if (persona != null && persona.length() > 32) {
+            throw new IllegalArgumentException("音色标识不能超过 32 个字符");
+        }
+        String dialogue = normalizeText(dialoguePref);
+        if (dialogue != null && dialogue.length() > 64) {
+            throw new IllegalArgumentException("对话偏好不能超过 64 个字符");
         }
         DevicePreference pref = find(familyAccountId, deviceCode);
         Instant now = Instant.now();
@@ -60,31 +69,53 @@ public class DevicePreferenceService {
             pref.setDeviceCode(deviceCode);
             pref.setFamilyAccountId(familyAccountId);
             pref.setVolume(volume);
-            pref.setVoicePersona(voicePersona);
-            pref.setDialoguePref(dialoguePref);
+            pref.setVoicePersona(persona);
+            pref.setDialoguePref(dialogue);
             pref.setUpdatedAt(now);
             preferenceMapper.insert(pref);
         } else {
             pref.setVolume(volume);
-            pref.setVoicePersona(voicePersona);
-            pref.setDialoguePref(dialoguePref);
+            pref.setVoicePersona(persona);
+            pref.setDialoguePref(dialogue);
             pref.setUpdatedAt(now);
             preferenceMapper.updateById(pref);
         }
         return getPreferences(familyAccountId, deviceCode);
     }
 
+    /** 解绑/删除时清理该家庭在该设备的偏好（防跨家庭复用与隐私删除残留）。 */
+    public void deletePreferences(UUID familyAccountId, String deviceCode) {
+        if (familyAccountId == null || deviceCode == null) {
+            return;
+        }
+        preferenceMapper.delete(new LambdaQueryWrapper<DevicePreference>()
+                .eq(DevicePreference::getFamilyAccountId, familyAccountId)
+                .eq(DevicePreference::getDeviceCode, deviceCode));
+    }
+
+    /** 隐私删除全部数据时清理该家庭在所有设备的偏好（含解绑失败设备）。 */
+    public int deleteByFamilyAccount(UUID familyAccountId) {
+        if (familyAccountId == null) {
+            return 0;
+        }
+        Integer deleted = preferenceMapper.delete(new LambdaQueryWrapper<DevicePreference>()
+                .eq(DevicePreference::getFamilyAccountId, familyAccountId));
+        return deleted == null ? 0 : deleted;
+    }
+
     /**
      * 设备配置拉取下发用（DeviceService.pullConfig 调用）。
-     * AD-005（2026-08-11）授权语义统一：本方法仅经设备通道消费——已绑定设备由
-     * pullConfig 强制 DVC_ token 校验（AUDIT-DEEP-002）；未绑定设备无偏好（绑定后
-     * 才可设置）返回 null，匿名拉取无泄漏面。与 getPreferences（家庭通道）共享
-     * "设备归属"不变量，两种授权语义已收口到调用通道。
+     * 发布就绪加固（2026-12-20）：必须按「当前 ACTIVE FAMILY 绑定家庭」双条件查询，
+     * 不再按 deviceCode 全局查首行——修复解绑/隐私删除后旧偏好被匿名或下一家庭拉取到的跨家庭泄漏。
      */
-    public Map<String, Object> preferencesForPull(String deviceCode) {
+    public Map<String, Object> preferencesForPull(String deviceCode, UUID familyAccountId) {
+        if (deviceCode == null || familyAccountId == null) {
+            return null;
+        }
         DevicePreference pref = preferenceMapper.selectOne(
                 new LambdaQueryWrapper<DevicePreference>()
                         .eq(DevicePreference::getDeviceCode, deviceCode)
+                        .eq(DevicePreference::getFamilyAccountId, familyAccountId)
                         .last("LIMIT 1"));
         if (pref == null) {
             return null;
@@ -94,6 +125,14 @@ public class DevicePreferenceService {
         result.put("voicePersona", pref.getVoicePersona());
         result.put("dialoguePref", pref.getDialoguePref());
         return result;
+    }
+
+    private static String normalizeText(String value) {
+        if (value == null) {
+            return null;
+        }
+        String trimmed = value.trim();
+        return trimmed.isEmpty() ? null : trimmed;
     }
 
     private DevicePreference find(UUID familyAccountId, String deviceCode) {

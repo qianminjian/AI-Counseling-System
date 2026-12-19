@@ -319,10 +319,6 @@ public class DeviceService {
         Map<String, Object> config = new LinkedHashMap<>();
         config.put("serverUrl", device.getServerUrl());
         config.put("heartbeatIntervalSeconds", 30L);
-        Map<String, Object> preferences = preferenceService.preferencesForPull(deviceCode);
-        if (preferences != null) {
-            config.put("preferences", preferences);
-        }
         // doing/100 §4.3：toC 家庭绑定下发孩子列表（设备端选择孩子）+ 默认孩子（绑定 student_id）
         DeviceBinding familyBinding = bindingMapper.selectOne(
                 new LambdaQueryWrapper<DeviceBinding>()
@@ -331,7 +327,14 @@ public class DeviceService {
                         .eq(DeviceBinding::getStatus, DeviceBinding.STATUS_ACTIVE)
                         .orderByDesc(DeviceBinding::getBoundAt)
                         .last("LIMIT 1"));
-        if (familyBinding != null) {
+        if (familyBinding != null && Device.STATUS_ONLINE_BOUND.equals(device.getStatus())) {
+            // 发布就绪加固：孩子列表/偏好在「设备 ONLINE_BOUND + ACTIVE FAMILY 绑定」双条件下发
+            // （已绑定设备 token 已在上方校验），解绑/隐私删除后不再返回旧家庭数据。
+            Map<String, Object> preferences = preferenceService.preferencesForPull(
+                    deviceCode, familyBinding.getBindTargetId());
+            if (preferences != null) {
+                config.put("preferences", preferences);
+            }
             List<TocChildProfile> profiles = tocChildProfileMapper.selectList(
                     new LambdaQueryWrapper<TocChildProfile>()
                             .eq(TocChildProfile::getFamilyAccountId, familyBinding.getBindTargetId())

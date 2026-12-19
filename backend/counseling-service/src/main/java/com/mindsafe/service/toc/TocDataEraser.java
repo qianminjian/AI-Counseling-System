@@ -27,10 +27,15 @@ import com.mindsafe.domain.mapper.RiskEventMapper;
 import com.mindsafe.domain.mapper.StudentProfileMapper;
 import com.mindsafe.domain.mapper.UserMapper;
 import com.mindsafe.domain.mapper.VoiceprintEmbeddingMapper;
+import com.mindsafe.service.common.CounselingTimeZone;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
 
+import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
 
 /**
@@ -46,6 +51,7 @@ import java.util.UUID;
 public class TocDataEraser {
 
     private static final Logger log = LoggerFactory.getLogger(TocDataEraser.class);
+    private static final DateTimeFormatter DAY_FMT = DateTimeFormatter.BASIC_ISO_DATE;
 
     private final MessageSummaryMapper messageSummaryMapper;
     private final CounselingSessionMapper counselingSessionMapper;
@@ -59,6 +65,8 @@ public class TocDataEraser {
     private final UserMapper userMapper;
     private final QualityScoreMapper qualityScoreMapper;
     private final ModelCallLogMapper modelCallLogMapper;
+    /** 发布就绪加固：隐私删除同步清理 Redis 对话缓存/会话状态/使用时长/预警去重键 */
+    private final StringRedisTemplate redisTemplate;
 
     public TocDataEraser(MessageSummaryMapper messageSummaryMapper,
                          CounselingSessionMapper counselingSessionMapper,
@@ -71,7 +79,8 @@ public class TocDataEraser {
                          VoiceprintEmbeddingMapper voiceprintEmbeddingMapper,
                          UserMapper userMapper,
                          QualityScoreMapper qualityScoreMapper,
-                         ModelCallLogMapper modelCallLogMapper) {
+                         ModelCallLogMapper modelCallLogMapper,
+                         StringRedisTemplate redisTemplate) {
         this.messageSummaryMapper = messageSummaryMapper;
         this.counselingSessionMapper = counselingSessionMapper;
         this.riskEventMapper = riskEventMapper;
@@ -84,6 +93,7 @@ public class TocDataEraser {
         this.userMapper = userMapper;
         this.qualityScoreMapper = qualityScoreMapper;
         this.modelCallLogMapper = modelCallLogMapper;
+        this.redisTemplate = redisTemplate;
     }
 
     /**
@@ -145,7 +155,46 @@ public class TocDataEraser {
         total += userMapper.delete(new LambdaQueryWrapper<User>()
                 .eq(User::getUserId, profileId)
                 .eq(User::getTenantId, TocTenant.TENANT_ID));
+        eraseRedisState(profileId, sessionIds);
         log.info("toC 对话数据擦除完成: profileId={}, deletedRows={}", profileId, total);
         return total;
+    }
+
+    /**
+     * 清理 Redis 侧与孩子相关的缓存（发布就绪加固，2026-12-20）：
+     * chat:memory 含对话原文（2h TTL）、session:state 含会话个人信息（2h TTL）、
+     * nudge 计数、当日/前日使用时长与预警标记（2d TTL）、家长预警去重键（1h TTL）。
+     * Redis 异常仅告警不阻断 DB 擦除（与既有降级风格一致）。
+     */
+    private void eraseRedisState(UUID profileId, List<UUID> sessionIds) {
+        if (redisTemplate == null) {
+            return;
+        }
+        try {
+            List<String> keys = new ArrayList<>();
+            String tenant = TocTenant.TENANT_ID.toString();
+            for (UUID sessionId : sessionIds) {
+                String sid = sessionId.toString();
+                keys.add("chat:memory:" + tenant + ":" + sid);
+                keys.add("chat:memory:system:" + sid);
+                keys.add("session:state:" + tenant + ":" + sid);
+                keys.add("session:state:" + sid);
+                keys.add("session:nudge:" + tenant + ":" + sid);
+                keys.add("session:nudge:" + tenant + ":" + sid + ":at");
+            }
+            String today = CounselingTimeZone.today().format(DAY_FMT);
+            String yesterday = CounselingTimeZone.today().minusDays(1).format(DAY_FMT);
+            for (String day : List.of(today, yesterday)) {
+                keys.add("usage:time:" + tenant + ":" + profileId + ":" + day);
+                keys.add("usage:warned:" + tenant + ":" + profileId + ":" + day);
+            }
+            // 家长预警去重键（ORANGE=2 / RED=3，1h TTL）
+            keys.add("toc:guardian-alert:" + profileId + ":2");
+            keys.add("toc:guardian-alert:" + profileId + ":3");
+            redisTemplate.delete(keys);
+        } catch (Exception e) {
+            log.warn("toC 隐私删除 Redis 缓存清理失败（不阻断 DB 擦除）: profileId={}, error={}",
+                    profileId, e.getMessage());
+        }
     }
 }

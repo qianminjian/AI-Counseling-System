@@ -7,6 +7,7 @@ import com.mindsafe.domain.entity.TocChildProfile;
 import com.mindsafe.domain.mapper.DeviceBindingMapper;
 import com.mindsafe.domain.mapper.DeviceMapper;
 import com.mindsafe.domain.mapper.TocChildProfileMapper;
+import com.mindsafe.service.device.DevicePreferenceService;
 import com.mindsafe.service.device.DeviceService;
 import org.springframework.stereotype.Service;
 
@@ -28,13 +29,17 @@ public class TocDeviceService {
     private final DeviceBindingMapper bindingMapper;
     private final DeviceMapper deviceMapper;
     private final TocChildProfileMapper childProfileMapper;
+    /** 解绑时清理该家庭偏好（发布就绪加固：防跨家庭/隐私删除残留） */
+    private final DevicePreferenceService preferenceService;
 
     public TocDeviceService(DeviceService deviceService, DeviceBindingMapper bindingMapper,
-                            DeviceMapper deviceMapper, TocChildProfileMapper childProfileMapper) {
+                            DeviceMapper deviceMapper, TocChildProfileMapper childProfileMapper,
+                            DevicePreferenceService preferenceService) {
         this.deviceService = deviceService;
         this.bindingMapper = bindingMapper;
         this.deviceMapper = deviceMapper;
         this.childProfileMapper = childProfileMapper;
+        this.preferenceService = preferenceService;
     }
 
     /** 发起绑定验证码会话（触发设备语音播报，TOC-003）。 */
@@ -61,7 +66,10 @@ public class TocDeviceService {
     /** 家庭解绑（TOC-003 解绑流程）。AD-004：校验设备属于该家庭后才允许解绑。 */
     public Map<String, Object> unbind(UUID familyAccountId, String deviceCode, String operator) {
         requireFamilyDevice(familyAccountId, deviceCode);
-        return deviceService.unbind(deviceCode, operator);
+        Map<String, Object> result = deviceService.unbind(deviceCode, operator);
+        // 解绑后清理该家庭在该设备上的偏好，避免旧偏好被未绑定设备/下一家庭拉取
+        preferenceService.deletePreferences(familyAccountId, deviceCode);
+        return result;
     }
 
     /**

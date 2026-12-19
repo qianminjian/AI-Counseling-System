@@ -7,6 +7,7 @@ import com.mindsafe.domain.entity.TocFamilyAccount;
 import com.mindsafe.domain.mapper.TocChildProfileMapper;
 import com.mindsafe.domain.mapper.TocFamilyAccountMapper;
 import com.mindsafe.service.audit.AuditLogService;
+import com.mindsafe.service.device.DevicePreferenceService;
 import com.mindsafe.service.security.FieldEncryptionService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -41,6 +42,7 @@ class TocPrivacyServiceTest {
     private AuditLogService auditLogService;
     private TocDataEraser dataEraser;
     private FieldEncryptionService encryptionService;
+    private DevicePreferenceService preferenceService;
     private TocPrivacyService service;
 
     private final UUID familyAccountId = UUID.randomUUID();
@@ -53,9 +55,10 @@ class TocPrivacyServiceTest {
         auditLogService = mock(AuditLogService.class);
         dataEraser = mock(TocDataEraser.class);
         encryptionService = mock(FieldEncryptionService.class);
+        preferenceService = mock(DevicePreferenceService.class);
         when(encryptionService.decrypt(anyString())).thenAnswer(i -> i.getArgument(0));
         service = new TocPrivacyService(accountMapper, profileMapper, tocDeviceService,
-                auditLogService, dataEraser, encryptionService);
+                auditLogService, dataEraser, encryptionService, preferenceService);
     }
 
     private TocFamilyAccount activeAccount() {
@@ -101,6 +104,8 @@ class TocPrivacyServiceTest {
         verify(dataEraser).eraseProfileData(p1.getProfileId());
         verify(profileMapper).deleteById(p1.getProfileId());
         verify(accountMapper).updateById(any(TocFamilyAccount.class));
+        // 发布就绪加固：偏好按家庭兜底清理（含解绑失败设备）
+        verify(preferenceService).deleteByFamilyAccount(familyAccountId);
         // E-P0-2：不可逆删除写审计（平台级 tenantId=null，resourceType=toc_family_account）
         verify(auditLogService).log(isNull(), isNull(), eq("TOC_DATA_DELETE"),
                 eq("toc_family_account"), eq(familyAccountId), any());

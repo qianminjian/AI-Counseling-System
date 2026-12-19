@@ -44,6 +44,7 @@ class DeviceServiceTest {
     private DeviceSecurityService securityService;
     private DeviceOperationMapper operationMapper;
     private TocChildProfileMapper tocChildProfileMapper;
+    private DevicePreferenceService preferenceService;
     private DeviceService service;
 
     private final String deviceCode = DeviceCodeUtil.generate("BB-2026-000123");
@@ -59,8 +60,9 @@ class DeviceServiceTest {
                 new DeviceSecurityService.DeviceSecurityCredentials("DVC_test_token_abc", 9999999999999L, "test-secret"));
         operationMapper = mock(DeviceOperationMapper.class);
         tocChildProfileMapper = mock(TocChildProfileMapper.class);
+        preferenceService = mock(DevicePreferenceService.class);
         service = new DeviceService(deviceMapper, bindingMapper, bindCodeMapper,
-                mock(DevicePreferenceService.class), securityService, operationMapper, tocChildProfileMapper);
+                preferenceService, securityService, operationMapper, tocChildProfileMapper);
     }
 
     private Device unboundDevice() {
@@ -354,6 +356,19 @@ class DeviceServiceTest {
         Map<String, Object> config = service.pullConfig(deviceCode, "DVC_VALID");
 
         assertThat(config.get("serverUrl")).isEqualTo("https://mindsafe.school.local");
+    }
+
+    @Test
+    @DisplayName("发布就绪加固：无 ACTIVE FAMILY 绑定（解绑后）不下发任何偏好")
+    void pullConfigUnboundHasNoPreferences() {
+        Device d = unboundDevice();
+        when(deviceMapper.selectOne(any())).thenReturn(d);
+        when(bindingMapper.selectOne(any())).thenReturn(null);
+
+        Map<String, Object> config = service.pullConfig(deviceCode, null);
+
+        assertThat(config).doesNotContainKey("preferences");
+        org.mockito.Mockito.verify(preferenceService, never()).preferencesForPull(any(), any());
     }
 
     @Test

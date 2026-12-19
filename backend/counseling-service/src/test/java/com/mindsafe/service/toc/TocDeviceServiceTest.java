@@ -4,6 +4,7 @@ import com.mindsafe.domain.entity.Device;
 import com.mindsafe.domain.entity.DeviceBinding;
 import com.mindsafe.domain.mapper.DeviceBindingMapper;
 import com.mindsafe.domain.mapper.DeviceMapper;
+import com.mindsafe.service.device.DevicePreferenceService;
 import com.mindsafe.service.device.DeviceService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -29,6 +30,7 @@ class TocDeviceServiceTest {
     private com.mindsafe.domain.mapper.DeviceMapper deviceMapper;
     private com.mindsafe.domain.mapper.DeviceBindingMapper bindingMapper;
     private com.mindsafe.domain.mapper.TocChildProfileMapper childProfileMapper;
+    private DevicePreferenceService preferenceService;
     private TocDeviceService service;
 
     private final UUID familyAccountId = UUID.randomUUID();
@@ -40,7 +42,9 @@ class TocDeviceServiceTest {
         deviceMapper = mock(com.mindsafe.domain.mapper.DeviceMapper.class);
         bindingMapper = mock(com.mindsafe.domain.mapper.DeviceBindingMapper.class);
         childProfileMapper = mock(com.mindsafe.domain.mapper.TocChildProfileMapper.class);
-        service = new TocDeviceService(deviceService, bindingMapper, deviceMapper, childProfileMapper);
+        preferenceService = mock(DevicePreferenceService.class);
+        service = new TocDeviceService(deviceService, bindingMapper, deviceMapper, childProfileMapper,
+                preferenceService);
     }
 
     @Test
@@ -102,6 +106,7 @@ class TocDeviceServiceTest {
 
         service.unbind(familyAccountId, deviceCode, "acc-1");
         verify(deviceService).unbind(deviceCode, "acc-1");
+        verify(preferenceService).deletePreferences(familyAccountId, deviceCode);
     }
 
     @Test
