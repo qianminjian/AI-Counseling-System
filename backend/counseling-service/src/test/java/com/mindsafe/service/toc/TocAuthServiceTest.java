@@ -9,6 +9,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.core.env.Environment;
 import com.mindsafe.service.security.FieldEncryptionService;
+import com.mindsafe.service.sms.SmsService;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.ValueOperations;
 
@@ -18,6 +19,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -31,6 +33,9 @@ class TocAuthServiceTest {
     private TocFamilyAccountMapper accountMapper;
     private StringRedisTemplate redisTemplate;
     private ValueOperations<String, String> valueOps;
+    private FieldEncryptionService encService;
+    private SmsService smsService;
+    private Environment env;
     private TocAuthService service;
 
     @BeforeEach
@@ -40,21 +45,62 @@ class TocAuthServiceTest {
         redisTemplate = mock(StringRedisTemplate.class);
         valueOps = mock(ValueOperations.class);
         when(redisTemplate.opsForValue()).thenReturn(valueOps);
-        FieldEncryptionService encService = mock(FieldEncryptionService.class);
+        encService = mock(FieldEncryptionService.class);
         when(encService.encrypt(anyString())).thenAnswer(i -> i.getArgument(0)); // 透传（测试环境 encryption disabled）
-        service = new TocAuthService(accountMapper, redisTemplate, encService);
-        Environment env = mock(Environment.class);
+        when(encService.decrypt(anyString())).thenAnswer(i -> i.getArgument(0));
+        smsService = mock(SmsService.class);
+        when(smsService.sendVerificationCode(anyString(), anyString(), anyString())).thenReturn(true);
+        service = new TocAuthService(accountMapper, redisTemplate, encService, smsService);
+        env = mock(Environment.class);
         when(env.acceptsProfiles("prod")).thenReturn(false);
+        when(env.getProperty("mindsafe.sms.provider", "logging")).thenReturn("logging");
         service.setEnvironment(env);
     }
 
     @Test
-    @DisplayName("sendCode：合法手机号生成 6 位验证码 + 写入 Redis 5 分钟 TTL")
+    @DisplayName("sendCode：合法手机号生成 6 位验证码 + 调用 SmsService + 写入 Redis 5 分钟 TTL + logging 回显")
     void sendCodeOk() {
         var result = service.sendCode("13800138000");
         assertThat(result.get("phone")).isEqualTo("138****8000");
         assertThat((String) result.get("code")).matches("^\\d{6}$");
+        verify(smsService).sendVerificationCode(eq("13800138000"), eq((String) result.get("code")), anyString());
         verify(valueOps).set(eq("toccode:13800138000"), any(String.class), any());
+    }
+
+    @Test
+    @DisplayName("sendCode：prod 且 SMS_PROVIDER=logging 仍回显验证码（TOC-GATE-001 试点演示门禁）")
+    void sendCodeProdLoggingEchoes() {
+        when(env.acceptsProfiles("prod")).thenReturn(true);
+        when(env.getProperty("mindsafe.sms.provider", "logging")).thenReturn("logging");
+
+        var result = service.sendCode("13800138000");
+
+        assertThat((String) result.get("code")).matches("^\\d{6}$");
+        verify(smsService).sendVerificationCode(eq("13800138000"), anyString(), anyString());
+    }
+
+    @Test
+    @DisplayName("sendCode：SMS_PROVIDER=aliyun 时真实发送且不回显验证码")
+    void sendCodeAliyunNoEcho() {
+        when(env.getProperty("mindsafe.sms.provider", "logging")).thenReturn("aliyun");
+
+        var result = service.sendCode("13800138000");
+
+        assertThat(result).doesNotContainKey("code");
+        verify(smsService).sendVerificationCode(eq("13800138000"), anyString(), anyString());
+        verify(valueOps).set(eq("toccode:13800138000"), any(String.class), any());
+    }
+
+    @Test
+    @DisplayName("sendCode：短信发送失败 → 报错且不占冷却键/验证码")
+    void sendCodeSmsFailure() {
+        when(smsService.sendVerificationCode(anyString(), anyString(), anyString())).thenReturn(false);
+
+        assertThatThrownBy(() -> service.sendCode("13800138000"))
+                .isInstanceOf(BizException.class)
+                .hasMessageContaining("短信发送失败");
+        verify(valueOps, never()).set(eq("toccode:13800138000"), anyString(), any());
+        verify(valueOps, never()).set(eq("toccode:13800138000:cd"), anyString(), any());
     }
 
     @Test

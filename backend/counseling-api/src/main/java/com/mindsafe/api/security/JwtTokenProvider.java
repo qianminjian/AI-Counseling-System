@@ -96,6 +96,11 @@ public class JwtTokenProvider {
         return buildToken(userId, userType, tenantId, TokenType.ACCESS, accessExpirationMs);
     }
 
+    /** Access Token 有效期（秒，供设备会话响应 expiresInSeconds 使用） */
+    public long getAccessExpirationSeconds() {
+        return accessExpirationMs / 1000;
+    }
+
     /** 生成 Refresh Token（7d） */
     public String generateRefreshToken(UUID userId, String userType, UUID tenantId) {
         return buildToken(userId, userType, tenantId, TokenType.REFRESH, refreshExpirationMs);
@@ -168,19 +173,22 @@ public class JwtTokenProvider {
 
     private String buildToken(UUID userId, String userType, UUID tenantId, TokenType tokenType, long ttl) {
         Date now = new Date();
-        return Jwts.builder()
+        var builder = Jwts.builder()
                 .subject(userId.toString())
                 .claim("userType", userType)
-                .claim("tenantId", tenantId.toString())
                 .claim("tokenType", tokenType.claimValue())
                 // AUDIT-P1-13：jti（黑名单粒度）/ iss / aud
                 .id(UUID.randomUUID().toString())
                 .issuer(issuer)
                 .audience().add(AUDIENCE).and()
                 .issuedAt(now)
-                .expiration(new Date(now.getTime() + ttl))
-                .signWith(key)
-                .compact();
+                .expiration(new Date(now.getTime() + ttl));
+        // toC 家庭账号为平台级（tenantId=null，doing/85 TOC-001）：null 时不写 tenantId claim，
+        // 避免 tenantId.toString() NPE；parseOnce 对缺失 claim 已返回 null（TocTenant 体系依赖此语义）
+        if (tenantId != null) {
+            builder.claim("tenantId", tenantId.toString());
+        }
+        return builder.signWith(key).compact();
     }
 
     /** doing/92 R-016：平台前缀剥离单点化（原 4 处重复——8/10 getTokenId 漏剥致平台域 500 事故根因） */

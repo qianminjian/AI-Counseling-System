@@ -28,11 +28,14 @@ public class TocAuthProvider implements AuthProvider {
         return jwtTokenProvider.generateToken(userId, userType, tenantId);
     }
 
-    /** 组装登录响应：token 签发（userType=toc_parent，tenantId=null 平台级）+ 账号信息。 */
+    /** 组装登录响应：access + refresh 双 token（userType=toc_parent，tenantId=null 平台级）+ 账号信息。 */
     public Map<String, Object> buildSession(TocFamilyAccount account) {
         String token = issueAccessToken(account.getFamilyAccountId(), "toc_parent", null);
+        String refreshToken = jwtTokenProvider.generateRefreshToken(
+                account.getFamilyAccountId(), "toc_parent", null);
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("token", token);
+        result.put("refreshToken", refreshToken);
         result.put("familyAccountId", account.getFamilyAccountId());
         result.put("phone", maskPhone(account.getPhone()));
         result.put("displayName", "家庭 " + maskPhone(account.getPhone()));

@@ -54,6 +54,24 @@ class JwtTokenProviderTest {
     }
 
     @Test
+    @DisplayName("toC 平台级 token（tenantId=null）：不写 tenantId claim，parseOnce 返回 null 不 NPE")
+    void tocPlatformLevelNullTenantToken() {
+        String access = provider.generateToken(USER_ID, "toc_parent", null);
+        Claims claims = provider.parseToken(access);
+        assertEquals("toc_parent", claims.get("userType", String.class));
+        assertNull(claims.get("tenantId", String.class));
+        assertEquals("access", claims.get("tokenType", String.class));
+        JwtTokenProvider.ParsedToken parsed = provider.parseOnce(access);
+        assertEquals(TokenType.ACCESS, parsed.tokenType());
+        assertEquals(USER_ID, parsed.userId());
+        assertNull(parsed.tenantId());
+
+        String refresh = provider.generateRefreshToken(USER_ID, "toc_parent", null);
+        assertEquals(TokenType.REFRESH, provider.parseOnce(refresh).tokenType());
+        assertNull(provider.parseOnce(refresh).tenantId());
+    }
+
+    @Test
     @DisplayName("refresh token 不能当 access 用")
     void refreshTokenIsNotAccess() {
         String token = provider.generateRefreshToken(USER_ID, "teacher", TENANT_ID);

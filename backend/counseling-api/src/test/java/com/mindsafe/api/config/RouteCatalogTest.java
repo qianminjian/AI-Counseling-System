@@ -83,7 +83,8 @@ class RouteCatalogTest {
                 "GET,/api/v1/tts/synthesize,tts_synthesize",
                 "POST,/api/v1/voiceprint/verify,voiceprint_verify",
                 "GET,/api/v1/device/report/2026-01-01,device_report",
-                "POST,/api/v1/device/config/pull,device_config_pull"
+                "POST,/api/v1/device/config/pull,device_config_pull",
+                "POST,/api/v1/device/dialogue/session,device_dialogue_session"
         })
         void mapsKnownRequests(String method, String uri, String expectedAction) {
             assertThat(RouteCatalog.rateLimitAction(method, uri))
@@ -135,6 +136,7 @@ class RouteCatalogTest {
                     "/api/v1/auth/refresh",
                     "/api/v1/auth/voice-login",
                     "/api/v1/device/report/**",
+                    "/api/v1/device/dialogue/session",
                     "/api/v1/parent/**",
                     "/api/v1/platform/auth/login",
                     "/ws/**",
@@ -150,7 +152,8 @@ class RouteCatalogTest {
                     "/api/v1/tts/synthesize",
                     "/api/v1/voiceprint/verify",
                     "/api/v1/device/report/**",
-                    "/api/v1/device/config/pull"
+                    "/api/v1/device/config/pull",
+                    "/api/v1/device/dialogue/**"
             );
         }
     }

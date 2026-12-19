@@ -44,6 +44,7 @@ public final class RouteCatalog {
             "/api/v1/device/*/info",
             "/api/v1/device/*/status",
             "/api/v1/device/config/pull",
+            "/api/v1/device/dialogue/session", // doing/100 toC 设备换取孩子会话身份（设备 token 内验）
             // 企微 OAuth 回调（无 JWT，靠 code 换 token）
             "/api/v1/auth/wecom/**",
             // 家长端 API（内部 parentToken 验证，不走 Spring Security 角色）
@@ -68,7 +69,8 @@ public final class RouteCatalog {
             "/api/v1/tts/synthesize",
             "/api/v1/voiceprint/verify",
             "/api/v1/device/report/**",
-            "/api/v1/device/config/pull"
+            "/api/v1/device/config/pull",
+            "/api/v1/device/dialogue/**"
     );
 
     /**
@@ -123,6 +125,9 @@ public final class RouteCatalog {
         }
         if (uri.contains("/device/report/")) {
             return Optional.of("device_report");
+        }
+        if (uri.contains("/device/dialogue/")) {
+            return Optional.of("device_dialogue_session");
         }
         if (uri.contains("/device/config/pull")) {
             return Optional.of("device_config_pull");

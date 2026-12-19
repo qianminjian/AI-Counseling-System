@@ -3,10 +3,12 @@ package com.mindsafe.service.toc;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.mindsafe.common.dto.ErrorCode;
 import com.mindsafe.common.exception.BizException;
+import com.mindsafe.common.util.PhoneMasker;
 import com.mindsafe.domain.entity.TocFamilyAccount;
 import com.mindsafe.domain.mapper.TocFamilyAccountMapper;
 import com.mindsafe.service.auth.LoginRateLimiter;
 import com.mindsafe.service.security.FieldEncryptionService;
+import com.mindsafe.service.sms.SmsService;
 import org.springframework.context.EnvironmentAware;
 import org.springframework.core.env.Environment;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -49,12 +51,14 @@ public class TocAuthService implements EnvironmentAware, LoginRateLimiter {
     private final TocFamilyAccountMapper accountMapper;
     private final StringRedisTemplate redisTemplate;
     private final FieldEncryptionService encryptionService;
+    private final SmsService smsService;
 
     public TocAuthService(TocFamilyAccountMapper accountMapper, StringRedisTemplate redisTemplate,
-                          FieldEncryptionService encryptionService) {
+                          FieldEncryptionService encryptionService, SmsService smsService) {
         this.accountMapper = accountMapper;
         this.redisTemplate = redisTemplate;
         this.encryptionService = encryptionService;
+        this.smsService = smsService;
     }
 
     @Override
@@ -77,17 +81,30 @@ public class TocAuthService implements EnvironmentAware, LoginRateLimiter {
             throw new BizException(ErrorCode.PARAM_INVALID, "发送过于频繁，请 60 秒后再试");
         }
         String code = String.format("%06d", ThreadLocalRandom.current().nextInt(1000000));
+        // 复用统一 SmsService：logging（试点默认）仅写日志/aliyun 真实发送；发送失败不占冷却键
+        boolean sent = smsService.sendVerificationCode(phone, code, "toC 家庭版登录");
+        if (!sent) {
+            throw new BizException(ErrorCode.INTERNAL_ERROR, "短信发送失败，请稍后重试");
+        }
         redisTemplate.opsForValue().set(CODE_KEY_PREFIX + phone, code, CODE_TTL);
         redisTemplate.opsForValue().set(cooldownKey, String.valueOf(System.currentTimeMillis()), RESEND_COOLDOWN);
 
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("phone", maskPhone(phone));
         result.put("expiresInSeconds", CODE_TTL.toSeconds());
-        // P0-3：验证码明文仅 dev/test profile 回显（生产接入短信通道后无回显）
-        if (environment != null && !environment.acceptsProfiles("prod")) {
+        // TOC-GATE-001：试点期 SMS_PROVIDER=logging 时回显验证码（便于注册登录联调，接入 aliyun 真实短信后自动移除）
+        if (isLoggingSmsProvider()) {
             result.put("code", code);
         }
         return result;
+    }
+
+    /** 是否 logging 短信通道（试点演示回显条件；aliyun 真实短信不回显） */
+    private boolean isLoggingSmsProvider() {
+        if (environment == null) {
+            return true;
+        }
+        return "logging".equalsIgnoreCase(environment.getProperty("mindsafe.sms.provider", "logging"));
     }
 
     /**
@@ -111,6 +128,8 @@ public class TocAuthService implements EnvironmentAware, LoginRateLimiter {
         account.setCreatedAt(now);
         account.setUpdatedAt(now);
         accountMapper.insert(account);
+        // 响应/会话使用明文手机号（控制器与 TocAuthProvider 负责脱敏）；库内保持加密值
+        account.setPhone(phone);
         return account;
     }
 
@@ -129,12 +148,25 @@ public class TocAuthService implements EnvironmentAware, LoginRateLimiter {
         if (!TocFamilyAccount.STATUS_ACTIVE.equals(account.getStatus())) {
             throw new BizException(ErrorCode.PARAM_INVALID, "账号已禁用");
         }
+        account.setPhone(decryptPhone(account.getPhone()));
         return account;
     }
 
-    /** 按账号 ID 查询（me/隔离校验用）。 */
+    /** 按账号 ID 查询（me/隔离校验用）；手机号解密为明文返回（调用方负责脱敏）。 */
     public TocFamilyAccount getById(UUID familyAccountId) {
-        return accountMapper.selectById(familyAccountId);
+        TocFamilyAccount account = accountMapper.selectById(familyAccountId);
+        if (account != null) {
+            account.setPhone(decryptPhone(account.getPhone()));
+        }
+        return account;
+    }
+
+    private String decryptPhone(String phone) {
+        if (phone == null) {
+            return null;
+        }
+        String plain = encryptionService.decrypt(phone);
+        return plain == null ? phone : plain;
     }
 
     private void verifyCode(String phone, String code) {
@@ -149,8 +181,7 @@ public class TocAuthService implements EnvironmentAware, LoginRateLimiter {
     }
 
     private static String maskPhone(String phone) {
-        return phone == null || phone.length() < 7 ? phone
-                : phone.substring(0, 3) + "****" + phone.substring(7);
+        return PhoneMasker.mask(phone);
     }
 
     // ===== LoginRateLimiter 适配（doing/89 N-001） =====
