@@ -4,7 +4,7 @@
  * 回连轮询自动推进、绑定表单（验证码格式/提交）、完成态。
  * 模式：Taro mock + services mock + userEvent（ReportPage.test.tsx 同构）。
  */
-import { render, screen, waitFor } from '@testing-library/react'
+import { render, screen, waitFor, fireEvent } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import DeviceConfigPage from '../pages/device/index'
@@ -23,14 +23,25 @@ vi.mock('../services/device', () => ({
   getDeviceStatus: vi.fn(),
   createBindCode: vi.fn(),
   bindDevice: vi.fn(),
+  createTocBindCode: vi.fn(),
+  tocBindDevice: vi.fn(),
 }))
 
-import { getDeviceInfo, getDeviceStatus, createBindCode, bindDevice } from '../services/device'
+import {
+  getDeviceInfo,
+  getDeviceStatus,
+  createBindCode,
+  bindDevice,
+  createTocBindCode,
+  tocBindDevice,
+} from '../services/device'
 
 const mockedGetDeviceInfo = vi.mocked(getDeviceInfo)
 const mockedGetDeviceStatus = vi.mocked(getDeviceStatus)
 const mockedCreateBindCode = vi.mocked(createBindCode)
 const mockedBindDevice = vi.mocked(bindDevice)
+const mockedCreateTocBindCode = vi.mocked(createTocBindCode)
+const mockedTocBindDevice = vi.mocked(tocBindDevice)
 
 const unboundInfo = {
   deviceCode: DEVICE_CODE,
@@ -42,6 +53,7 @@ const unboundInfo = {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  sessionStorage.clear()
   mockedGetDeviceStatus.mockResolvedValue({
     deviceCode: DEVICE_CODE,
     online: false,
@@ -53,6 +65,16 @@ beforeEach(() => {
     expiresAt: new Date(Date.now() + 300_000).toISOString(),
   })
   mockedBindDevice.mockResolvedValue({
+    deviceCode: DEVICE_CODE,
+    status: 'ONLINE_BOUND',
+    boundAt: new Date().toISOString(),
+  })
+  mockedCreateTocBindCode.mockResolvedValue({
+    deviceCode: DEVICE_CODE,
+    code: '654321',
+    expiresAt: new Date(Date.now() + 300_000).toISOString(),
+  })
+  mockedTocBindDevice.mockResolvedValue({
     deviceCode: DEVICE_CODE,
     status: 'ONLINE_BOUND',
     boundAt: new Date().toISOString(),
@@ -100,8 +122,8 @@ describe('扫码入口页（CFG-002/003/004）', () => {
     render(<DeviceConfigPage />)
     await screen.findByText('波波小伙伴 · 配置向导')
     await userEvent.click(screen.getByText('我已连接热点，下一步'))
-    // 自动推进：绑定步骤出现（含验证码输入框）
-    expect(await screen.findByText(/设备将语音播报 6 位验证码/)).toBeTruthy()
+    // 自动推进：绑定步骤出现（doing/100 G-9：展示并带入验证码）
+    expect(await screen.findByText(/本次验证码：123456/)).toBeTruthy()
   })
 
   it('AC-84-10：绑定提交——空表单点击显示归属 ID 错误且不调 API', async () => {
@@ -110,7 +132,7 @@ describe('扫码入口页（CFG-002/003/004）', () => {
     render(<DeviceConfigPage />)
     await screen.findByText('波波小伙伴 · 配置向导')
     await userEvent.click(screen.getByText('我已连接热点，下一步'))
-    await waitFor(() => expect(screen.getByText(/设备将语音播报/)).toBeTruthy())
+    await waitFor(() => expect(screen.getByText(/本次验证码：123456/)).toBeTruthy())
     await userEvent.click(screen.getByText('确认绑定'))
     expect(await screen.findByText('请填写归属 ID')).toBeTruthy()
     expect(mockedBindDevice).not.toHaveBeenCalled()
@@ -128,7 +150,35 @@ describe('扫码入口页（CFG-002/003/004）', () => {
     render(<DeviceConfigPage />)
     await screen.findByText('波波小伙伴 · 配置向导')
     await userEvent.click(screen.getByText('我已连接热点，下一步'))
-    await waitFor(() => expect(screen.getByText(/设备将语音播报 6 位验证码/)).toBeTruthy())
+    await waitFor(() => expect(screen.getByText(/本次验证码：123456/)).toBeTruthy())
     expect(mockedCreateBindCode).toHaveBeenCalledWith(DEVICE_CODE)
+  })
+
+  it('toC 家庭模式：跳过配网直达绑定，走 /toc/devices bind-code 并完成绑定', async () => {
+    sessionStorage.setItem('toc_token', 'toc-jwt')
+    mockedGetDeviceInfo.mockResolvedValue(unboundInfo)
+    render(<DeviceConfigPage />)
+    // 自动进入绑定步骤并调用家庭接口生成验证码（非校园 parentRequest createBindCode）
+    expect(await screen.findByText(/本次验证码：654321/)).toBeTruthy()
+    expect(mockedCreateTocBindCode).toHaveBeenCalledWith(DEVICE_CODE)
+    expect(mockedCreateBindCode).not.toHaveBeenCalled()
+    await userEvent.click(screen.getByText('确认绑定'))
+    expect(await screen.findByText('设备绑定成功！')).toBeTruthy()
+    expect(mockedTocBindDevice).toHaveBeenCalledWith(DEVICE_CODE, { code: '654321' })
+    expect(mockedBindDevice).not.toHaveBeenCalled()
+  })
+
+  it('绑定成功后进入完成步骤（step=3，不再跳过）', async () => {
+    mockedGetDeviceInfo.mockResolvedValue(unboundInfo)
+    mockedGetDeviceStatus.mockResolvedValue({ deviceCode: DEVICE_CODE, online: true, status: 'ONLINE_UNBOUND' })
+    render(<DeviceConfigPage />)
+    await screen.findByText('波波小伙伴 · 配置向导')
+    await userEvent.click(screen.getByText('我已连接热点，下一步'))
+    await waitFor(() => expect(screen.getByText(/本次验证码：123456/)).toBeTruthy())
+    // 填写归属 ID（Taro Input 双节点取首个）
+    const bindInputs = screen.getAllByPlaceholderText(/归属 ID/)
+    fireEvent.input(bindInputs[0], { target: { value: 'class-1' } })
+    await userEvent.click(screen.getByText('确认绑定'))
+    expect(await screen.findByText('设备绑定成功！')).toBeTruthy()
   })
 })

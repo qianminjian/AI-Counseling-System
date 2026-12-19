@@ -44,7 +44,7 @@ export default function TocLoginPage() {
     }
     try {
       const result = await sendTocCode(phone.trim())
-      setEchoCode(result.code)
+      setEchoCode(result.code ?? '')
       setCooldown(60)
       cooldownTimerRef.current = setInterval(() => {
         setCooldown((c) => {

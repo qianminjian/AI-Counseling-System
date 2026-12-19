@@ -58,6 +58,13 @@ describe('VerifyPage', () => {
     expect(mockedTaro.navigateTo).toHaveBeenCalledWith({ url: '/privacy' })
   })
 
+  it('toC 家庭版入口：点击跳转家庭版登录页', () => {
+    render(<VerifyPage />)
+    const entry = screen.getByText(/波波小伙伴家庭版入口/)
+    fireEvent.click(entry)
+    expect(mockedTaro.navigateTo).toHaveBeenCalledWith({ url: '/pages/toc-login/index' })
+  })
+
   it('已登录时重定向到周报页（不渲染表单）', () => {
     sessionStorage.setItem('parent_token', 'tk')
     render(<VerifyPage />)

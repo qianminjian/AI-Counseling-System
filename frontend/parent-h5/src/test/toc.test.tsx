@@ -25,7 +25,7 @@ const mockPrivacyOverview = vi.fn(() => Promise.resolve({
   dataRetentionNote: '删除后数据不可恢复（TOC-007）',
 }))
 const mockDeletePrivacy = vi.fn(() => Promise.resolve({ unboundDevices: 1, deletedProfiles: 2, accountStatus: 'DISABLED' }))
-const mockSetPrefs = vi.fn(() => Promise.resolve({ deviceCode: 'K7M2P9XW4AQ', volume: 80, voicePersona: 'qingyu', dialoguePref: 'gentle' }))
+const mockSetPrefs = vi.fn(() => Promise.resolve({ deviceCode: 'K7M2P9XW4AQ', volume: 80, voicePersona: 'xiaoxing', dialoguePref: 'gentle' }))
 const mockNavigate = vi.fn()
 const mockReLaunch = vi.fn()
 
@@ -173,6 +173,32 @@ describe('toC 家庭档案页（TOC-002）', () => {
     await waitFor(() => expect(mockReLaunch).toHaveBeenCalledWith({ url: '/pages/toc-login/index' }))
   })
 
+  it('导航入口：我的终端设备 / 隐私控制', async () => {
+    render(<TocProfilesPage />)
+    await screen.findByText('小明')
+    fireEvent.click(screen.getByText('我的终端设备'))
+    expect(mockNavigate).toHaveBeenCalledWith({ url: '/pages/toc-devices/index' })
+    fireEvent.click(screen.getByText('隐私控制'))
+    expect(mockNavigate).toHaveBeenCalledWith({ url: '/pages/toc-privacy/index' })
+  })
+
+  it('创建档案：选择性别后一并提交', async () => {
+    render(<TocProfilesPage />)
+    await screen.findByText('小明')
+    fireEvent.input(screen.getAllByPlaceholderText('孩子昵称（必填）')[0], { target: { value: '小红' } })
+    fireEvent.click(screen.getByText('男孩'))
+    fireEvent.click(screen.getByText('添加档案'))
+    await waitFor(() => expect(mockCreate).toHaveBeenCalledWith(
+      expect.objectContaining({ nickname: '小红', gender: 'MALE' })))
+  })
+
+  it('成长观察入口：跳转评估页并携带 profileId', async () => {
+    render(<TocProfilesPage />)
+    await screen.findByText('小明')
+    fireEvent.click(screen.getByText('成长观察'))
+    expect(mockNavigate).toHaveBeenCalledWith({ url: '/pages/toc-assessment/index?profileId=p1' })
+  })
+
 describe('toC 家庭设备页（TOC-003）', () => {
   beforeEach(() => {
     vi.clearAllMocks()
@@ -198,11 +224,23 @@ describe('toC 家庭设备页（TOC-003）', () => {
     await waitFor(() => expect(mockUnbind).toHaveBeenCalledWith('K7M2P9XW4AQ'))
   })
 
-  it('绑定新设备：跳转扫码配置页', async () => {
+  it('绑定新设备：输入合法 11 位设备码后跳转绑定页', async () => {
     render(<TocDevicesPage />)
     await screen.findByText('K7M2P9XW4AQ')
     fireEvent.click(screen.getByText('绑定新设备'))
-    await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith({ url: '/pages/device/index?v=1&deviceCode=SCAN' }))
+    fireEvent.input(screen.getAllByPlaceholderText('请输入 11 位设备码')[0], { target: { value: 'yp8uspr2q3f' } })
+    fireEvent.click(screen.getByText('开始绑定'))
+    await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith({ url: '/pages/device/index?v=1&deviceCode=YP8USPR2Q3F' }))
+  })
+
+  it('绑定新设备：非法设备码（校验位不符）显示错误且不跳转', async () => {
+    render(<TocDevicesPage />)
+    await screen.findByText('K7M2P9XW4AQ')
+    fireEvent.click(screen.getByText('绑定新设备'))
+    fireEvent.input(screen.getAllByPlaceholderText('请输入 11 位设备码')[0], { target: { value: 'K7M2P9XW4AQ' } })
+    fireEvent.click(screen.getByText('开始绑定'))
+    expect(await screen.findByText(/设备码校验失败/)).toBeInTheDocument()
+    expect(mockNavigate).not.toHaveBeenCalled()
   })
 
   it('解绑失败：显示错误消息', async () => {
@@ -249,7 +287,7 @@ describe('toC 家庭设备页（TOC-003）', () => {
     fireEvent.click(screen.getByText('80'))
     fireEvent.click(screen.getByText('保存偏好'))
     await waitFor(() => expect(mockSetPrefs).toHaveBeenCalledWith('K7M2P9XW4AQ',
-      expect.objectContaining({ volume: 80, voicePersona: 'qingyu', dialoguePref: 'gentle' })))
+      expect.objectContaining({ volume: 80, voicePersona: 'xiaoxing', dialoguePref: 'gentle' })))
     expect(await screen.findByText(/偏好已保存/)).toBeInTheDocument()
   })
 

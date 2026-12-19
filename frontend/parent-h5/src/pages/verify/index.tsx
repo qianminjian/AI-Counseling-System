@@ -200,6 +200,13 @@ export default function VerifyPage() {
         如有问题请联系学校心理老师 ·{' '}
         <Text className="privacy-link" onClick={() => navigateTo('/privacy')}>个人信息保护告知</Text>
       </Text>
+
+      <Text
+        className="tip-text"
+        onClick={() => navigateTo('/pages/toc-login/index')}
+      >
+        🌊 波波小伙伴家庭版入口 →
+      </Text>
     </View>
   )
 }

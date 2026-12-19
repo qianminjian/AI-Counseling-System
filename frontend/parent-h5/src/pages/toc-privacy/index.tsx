@@ -5,9 +5,11 @@
  */
 import { useCallback, useEffect, useState } from 'react'
 import { View, Text, Button } from '@tarojs/components'
+import Taro from '@tarojs/taro'
 import {
   getTocPrivacyOverview,
   deleteTocPrivacyData,
+  clearTocSession,
   type TocPrivacyOverview,
 } from '../../services/toc'
 import './index.scss'
@@ -41,6 +43,7 @@ export default function TocPrivacyPage() {
       // F-12：成功提示走 notice（正常文案样式），不再写 error
       setNotice(`数据已删除且不可恢复（${String(result.accountStatus ?? '')}）`)
       setConfirmOpen(false)
+      clearTocSession()
     } catch (e) {
       setError(e instanceof Error ? e.message : '删除失败')
     } finally {
@@ -50,6 +53,7 @@ export default function TocPrivacyPage() {
 
   return (
     <View className='toc-privacy'>
+      <Text className='toc-privacy__back' onClick={() => Taro.navigateTo({ url: '/pages/toc-profiles/index' })}>返回档案</Text>
       <Text className='toc-privacy__title'>隐私控制</Text>
       {notice ? <Text className='toc-privacy__notice'>{notice}</Text> : null}
       {error ? <Text className='toc-privacy__error'>{error}</Text> : null}

@@ -4,6 +4,13 @@
   background: var(--ms-bg);
   box-sizing: border-box;
 
+  &__back {
+    display: block;
+    margin-bottom: 12px;
+    font-size: 14px;
+    color: var(--ms-text-secondary);
+  }
+
   &__title {
     display: block;
     font-size: 24px;

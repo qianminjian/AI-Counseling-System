@@ -21,6 +21,30 @@
     margin: 0;
   }
 
+  &__back {
+    font-size: 14px;
+    color: var(--ms-text-secondary);
+  }
+
+  &__bind-entry {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    background: var(--ms-card);
+    border-radius: var(--ms-radius-card);
+    padding: 16px 20px;
+    margin-bottom: 16px;
+  }
+
+  &__bind-input {
+    height: 44px;
+    border: 1px solid var(--ms-border);
+    border-radius: var(--ms-radius-control);
+    padding: 0 12px;
+    font-size: 15px;
+    box-sizing: border-box;
+  }
+
   &__error {
     display: block;
     margin-bottom: 12px;

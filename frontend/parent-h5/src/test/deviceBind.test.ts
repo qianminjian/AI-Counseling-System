@@ -3,7 +3,7 @@
  * 覆盖：空归属 ID / 非 6 位验证码 / 合法输入（AC-84-10/12 校验规则）。
  */
 import { describe, it, expect } from 'vitest'
-import { validateBindInput } from '../utils/deviceBind'
+import { validateBindInput, validateDeviceCode } from '../utils/deviceBind'
 
 describe('validateBindInput（AC-84-10/12 校验规则）', () => {
   it('归属 ID 为空 → 提示填写归属 ID', () => {
@@ -19,5 +19,19 @@ describe('validateBindInput（AC-84-10/12 校验规则）', () => {
 
   it('归属 ID + 6 位数字验证码 → 合法（返回 null）', () => {
     expect(validateBindInput('3a1b2c3d-0000-0000-0000-000000000001', '123456')).toBeNull()
+  })
+})
+
+describe('validateDeviceCode（11 位设备码 Luhn mod-32 校验，镜像 DeviceCodeUtil）', () => {
+  it('合法设备码（小写输入自动大写）→ null', () => {
+    expect(validateDeviceCode('yp8uspr2q3f')).toBeNull()
+    expect(validateDeviceCode('YP8USPR2Q3F')).toBeNull()
+  })
+
+  it('空值 / 长度错误 / 非法字符 / 校验位错误 → 提示错误', () => {
+    expect(validateDeviceCode('')).toBe('请输入 11 位设备码')
+    expect(validateDeviceCode('YP8USPR2Q3')).toContain('11 位')
+    expect(validateDeviceCode('YP8USPR2Q3O')).toContain('非法字符')
+    expect(validateDeviceCode('K7M2P9XW4AQ')).toContain('校验失败')
   })
 })

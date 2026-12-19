@@ -27,9 +27,16 @@ export default function TocProfilesPage() {
   const [profiles, setProfiles] = useState<TocChildProfile[]>([])
   const [nickname, setNickname] = useState('')
   const [age, setAge] = useState('')
+  const [gender, setGender] = useState('')
   const [interests, setInterests] = useState('')
   const [editingId, setEditingId] = useState('')
   const [error, setError] = useState('')
+
+  const GENDER_OPTIONS = [
+    { value: 'MALE', label: '男孩' },
+    { value: 'FEMALE', label: '女孩' },
+    { value: 'UNSPECIFIED', label: '暂不设置' },
+  ] as const
 
   const load = useCallback(async () => {
     try {
@@ -54,6 +61,7 @@ export default function TocProfilesPage() {
       const body = {
         nickname: nickname.trim(),
         age: age ? Number(age) : undefined,
+        gender: gender || undefined,
         interests: interests.trim() || undefined,
       }
       if (editingId) {
@@ -63,6 +71,7 @@ export default function TocProfilesPage() {
       }
       setNickname('')
       setAge('')
+      setGender('')
       setInterests('')
       setEditingId('')
       void load()
@@ -75,6 +84,7 @@ export default function TocProfilesPage() {
     setEditingId(p.profileId)
     setNickname(p.nickname)
     setAge(p.age ? String(p.age) : '')
+    setGender(p.gender ?? '')
     setInterests(p.interests ?? '')
   }
 
@@ -99,6 +109,11 @@ export default function TocProfilesPage() {
         <Text className='toc-profiles__logout' onClick={handleLogout}>退出</Text>
       </View>
 
+      <View className='toc-profiles__nav'>
+        <Text className='toc-profiles__nav-item' onClick={() => Taro.navigateTo({ url: '/pages/toc-devices/index' })}>我的终端设备</Text>
+        <Text className='toc-profiles__nav-item' onClick={() => Taro.navigateTo({ url: '/pages/toc-privacy/index' })}>隐私控制</Text>
+      </View>
+
       <View className='toc-profiles__form'>
         <Input
           className='toc-profiles__input'
@@ -113,6 +128,18 @@ export default function TocProfilesPage() {
           value={age}
           onInput={(e) => setAge(inputValue(e))}
         />
+        <View className='toc-profiles__gender'>
+          <Text className='toc-profiles__gender-label'>性别</Text>
+          {GENDER_OPTIONS.map((g) => (
+            <Text
+              key={g.value}
+              className={'toc-profiles__gender-opt' + (gender === g.value ? ' toc-profiles__gender-opt--active' : '')}
+              onClick={() => setGender(g.value)}
+            >
+              {g.label}
+            </Text>
+          ))}
+        </View>
         <Input
           className='toc-profiles__input'
           placeholder='兴趣（逗号分隔，如：恐龙,画画）'
@@ -138,6 +165,12 @@ export default function TocProfilesPage() {
                 </Text>
               </View>
               <View className='toc-profiles__item-actions'>
+                <Text
+                  className='toc-profiles__item-btn'
+                  onClick={() => Taro.navigateTo({ url: `/pages/toc-assessment/index?profileId=${p.profileId}` })}
+                >
+                  成长观察
+                </Text>
                 <Text className='toc-profiles__item-btn' onClick={() => handleEdit(p)}>编辑</Text>
                 <Text className='toc-profiles__item-btn toc-profiles__item-btn--danger' onClick={() => void handleDelete(p.profileId)}>删除</Text>
               </View>

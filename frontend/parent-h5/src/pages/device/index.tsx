@@ -14,9 +14,10 @@ import {
   getDeviceStatus,
   createBindCode,
   bindDevice,
+  createTocBindCode,
+  tocBindDevice,
   type DeviceInfo,
 } from '../../services/device'
-import { tocBindDevice } from '../../services/device'
 import { validateBindInput } from '../../utils/deviceBind'
 import './index.scss'
 
@@ -57,6 +58,8 @@ export default function DeviceConfigPage() {
   // CFG-010 联动（doing/85 TOC-003）：检测 toC 家庭登录态 → 家庭绑定模式（FAMILY）
   const isTocMode = typeof sessionStorage !== 'undefined' && !!sessionStorage.getItem('toc_token')
   const [bindCodeExpires, setBindCodeExpires] = useState('')
+  // doing/100 G-9：绑定验证码由接口一次性下发 → 页面展示并自动带入（设备端无法获取明文）
+  const [bindCode, setBindCode] = useState('')
   const [offline] = useState(() => typeof navigator !== 'undefined' && !navigator.onLine)
 
   /** 自检分流（AC-84-01/02）：已绑定 → bound；未找到 → notFound；否则进入配置流程 */
@@ -72,11 +75,15 @@ export default function DeviceConfigPage() {
         setPhase('bound')
       } else {
         setPhase('steps')
+        // toC 家庭版 P0：设备 WiFi 已预置并已上报在线，无需热点配网步骤，直接进入绑定
+        if (isTocMode) {
+          setStep(2)
+        }
       }
     } catch {
       setPhase('notFound')
     }
-  }, [deviceCode])
+  }, [deviceCode, isTocMode])
 
   useEffect(() => {
     void loadInfo()
@@ -118,15 +125,22 @@ export default function DeviceConfigPage() {
     return stopPolling
   }, [phase, step, startPolling, stopPolling])
 
-  /** 进入绑定步骤时自动生成验证码（AC-84-23，设备语音播报） */
+  /** 进入绑定步骤时自动生成验证码（AC-84-23；doing/100 G-9：展示并自动带入，设备端无明文获取通道）
+   *  toC 家庭模式必须走家庭身份接口 /toc/devices/{code}/bind-code（原误用校园家长 parentRequest 会 401） */
   useEffect(() => {
     if (phase === 'steps' && step === 2) {
       setBindError('')
-      createBindCode(deviceCode)
-        .then((result) => setBindCodeExpires(result.expiresAt))
+      setBindCode('')
+      const request = isTocMode ? createTocBindCode(deviceCode) : createBindCode(deviceCode)
+      request
+        .then((result) => {
+          setBindCodeExpires(result.expiresAt)
+          setBindCode(result.code)
+          setCode(result.code)
+        })
         .catch(() => setBindError('验证码生成失败，请稍后重试'))
     }
-  }, [phase, step, deviceCode])
+  }, [phase, step, deviceCode, isTocMode])
 
   /** 绑定提交（AC-84-10/11/12） */
   const handleBind = useCallback(async () => {
@@ -138,7 +152,7 @@ export default function DeviceConfigPage() {
       }
       try {
         await tocBindDevice(deviceCode, { code })
-        setStep(4)
+        setStep(3)
       } catch (e) {
         setBindError(e instanceof Error ? e.message : '绑定失败，请重试')
       }
@@ -151,7 +165,7 @@ export default function DeviceConfigPage() {
     }
     try {
       await bindDevice(deviceCode, { bindType, bindTargetId: bindTargetId.trim(), code })
-      setStep(4)
+      setStep(3)
     } catch (e) {
       setBindError(e instanceof Error ? e.message : '绑定失败，请重试')
     }
@@ -254,7 +268,9 @@ export default function DeviceConfigPage() {
       {step === 2 && (
         <View className='device-card'>
           <Text className='device-section-title'>③ 绑定设备</Text>
-          <Text className='device-hint'>设备将语音播报 6 位验证码，请输入进行绑定</Text>
+          <Text className='device-hint'>
+            {bindCode ? `本次验证码：${bindCode}（已自动填入，请核对后确认绑定）` : '正在生成绑定验证码…'}
+          </Text>
           <View className='device-form'>
             {!isTocMode && (
               <>
@@ -277,7 +293,7 @@ export default function DeviceConfigPage() {
             )}
             <Input
               className='device-input'
-              placeholder='设备语音播报的 6 位验证码'
+              placeholder='请输入 6 位绑定验证码'
               maxlength={6}
               value={code}
               onInput={(e) => setCode(inputValue(e))}
@@ -296,8 +312,10 @@ export default function DeviceConfigPage() {
       {step === 3 && (
         <View className='device-card'>
           <Text className='device-section-title'>④ 完成</Text>
-          <Text className='device-hint'>设备绑定成功！设备 LED 绿色 3 次快闪确认</Text>
-          <Text className='device-hint'>现在可以让学生抱着波波开始对话了</Text>
+          <Text className='device-hint'>设备绑定成功！</Text>
+          <Text className='device-hint'>
+            {isTocMode ? '现在可以让孩子抱着波波开始对话了' : '设备 LED 绿色 3 次快闪确认'}
+          </Text>
         </View>
       )}
     </View>

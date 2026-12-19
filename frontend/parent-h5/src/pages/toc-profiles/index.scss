@@ -22,6 +22,46 @@
     color: var(--ms-text-secondary);
   }
 
+  &__nav {
+    display: flex;
+    gap: 16px;
+    margin-bottom: 20px;
+
+    &-item {
+      padding: 8px 16px;
+      border-radius: 999px;
+      background: var(--ms-card);
+      font-size: 14px;
+      color: var(--ms-primary);
+    }
+  }
+
+  &__gender {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 14px;
+
+    &-label {
+      font-size: 14px;
+      color: var(--ms-text-secondary);
+    }
+
+    &-opt {
+      padding: 4px 14px;
+      border: 1px solid var(--ms-border);
+      border-radius: 8px;
+      font-size: 13px;
+      color: var(--ms-text-secondary);
+
+      &--active {
+        border-color: var(--ms-primary);
+        color: var(--ms-primary);
+        background: var(--ms-primary-soft);
+      }
+    }
+  }
+
   &__form {
     background: var(--ms-card);
     border-radius: var(--ms-radius-card);
