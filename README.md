@@ -4,7 +4,9 @@
 
 ## 当前状态
 
-**已生产**：学生端 H5（AI 对话、声纹登录、语音唤醒、情绪日记）+ 教师端工作台（预警/档案/大屏）+ 家长端（Taro H5，周报/同意管理）+ 双 Python AI 边车（语音分析/TTS）+ 监控三件套（Prometheus/Grafana/Alertmanager）均已部署；CBT 对话 + 风险识别 + 人工转介链路完整。（2026-08-08 D-16 对齐：原「MVP 阶段」表述过时）
+**生产环境仍保持下线台账**（2026-11-03/04 主动清理，2026-12-01 核实：原 `/guju/mindsafe`、容器、模型卷与 nginx 站点配置已停用/清理，`DEPLOY_SSH_KEY` 已删除）。**2026-12-19 已在同一远程服务器（116.8.109.229）复建独立 UAT 测试项目 `mindsafe`** 用于 toC 全流程验证：`/guju/mindsafe` 独立目录 + 全新数据卷 `mindsafe_pgdata`/`mindsafe_redisdata`/`mindsafe_dbbackups`（遗留 `deploy_*` 卷未复用未删除）、PostgreSQL 空库 Flyway V1→V50（含 TOC 平台租户种子）、`backend`/`tts-service`/`parent-h5` 上线，宿主 nginx 仅恢复 `/api/` 与 `/parent/` 路由片段（不改其他站点；见 `DEPLOY-GUIDE.md`「2026-12-19 远程 UAT 复建记录」与 `reports/toc-full-flow-2026-12-19.md`）。生产数据未恢复；voice-service 镜像远程构建中；2026-12-19 有效 DeepSeek API Key 已安全写入远程 `.env`（600）并重启 backend，远程模拟器复测 PASS=35（含真实模型回复，非降级话术）。
+
+**功能开发与审计**：学生端 H5（AI 对话、声纹登录、语音唤醒、情绪日记）+ 教师端工作台（预警/档案/大屏）+ 家长端（Taro H5，周报/同意管理）+ 管理后台（admin-web）+ 双 Python AI 边车（语音分析/TTS）+ 监控三件套已实现；CBT 对话 + 风险识别 + 人工转介链路完整。**2026-12-19 toC 家庭版**：toC 终端对话服务端全流程（V50 TOC 租户/影子用户+同意/隐私擦除/设备会话+续期/config pull children）落地并远程 UAT 模拟器验证 PASS=35（含真实 DeepSeek 模型回复）；**儿童陪伴聊天助手升级 Phase A**（`design/doing/102`：TOC 陪伴提示词 `TOC_001`、非显性心理评估背景下的「成长观察」L0~L4 评估 API、ORANGE/RED 家长分级预警、parent-h5 成长观察页；toB 保持不变）。**硬件终端开发暂缓**，后续待办持久化于 `design/doing/101`（DOC-130，后续提醒启动）。测试基线：后端全量单测 2567 全绿、parent-h5 233 测试 + tsc + 构建通过（2026-12-19）；其余端未变更保持 2026-08-13 基线。
 
 项目设计决策与状态见 [design/BEACON.md](design/BEACON.md)。
 
@@ -13,7 +15,7 @@
 | 层 | 技术 |
 |------|------|
 | 后端 | Java 21 + Spring Boot 3 + MyBatis-Plus + PostgreSQL 16 (pgvector) + Redis 7 |
-| 前端 | student-h5：React 19 + Vite + Tailwind CSS；teacher-web：React 19 + Ant Design 6；parent-h5：Taro 4 + React（his/73 已归档） |
+| 前端 | student-h5：React 19 + Vite + Tailwind CSS；teacher-web：React 19 + Ant Design 6；admin-web：管理后台；parent-h5：Taro 4 + React（his/73 已归档） |
 | AI | Spring AI + Transformers.js（端侧声纹/唤醒词） |
 | 部署 | Docker Compose + Nginx |
 
@@ -22,12 +24,13 @@
 | 目录 | 内容 |
 |------|------|
 | [backend/](backend/) | 后端源代码（Maven 多模块：common/domain/ai/service/api/app） |
-| [frontend/](frontend/) | 前端应用组（student-h5 / teacher-web / parent-h5） |
-| [design/](design/) | 设计文档（12 份合并版）+ BEACON 项目明灯 + his/（历史归档）+ frozen/（14 份冻结区，见 STRUCTURE §2.2） |
+| [frontend/](frontend/) | 前端应用组（student-h5 / teacher-web / admin-web / parent-h5 / shared） |
+| [design/](design/) | 设计文档（14 份合并版：01–13、15）+ BEACON 项目明灯 + his/（历史归档）+ frozen/（20 份冻结区，见 STRUCTURE §2.2） |
+| [firmware/](firmware/) | 硬件终端固件（ESP32-S3 ESP-IDF 工程，doing/100/101，后续实施暂缓） |
 | [deploy/](deploy/) | 部署配置（Docker Compose、Nginx、监控） |
 | [doc/](doc/) | 历史物料归档层（docx + 早期探索产物全部在 doc/his/，只读废弃，冲突以 design/*.md 为准） |
 | [scripts/](scripts/) | 工具脚本 |
-| [tests/](tests/) | 跨模块测试（e2e / performance / unit，integration 空壳已删，见 STRUCTURE §2.7） |
+| [tests/](tests/) | 跨模块测试（e2e / performance / unit；含 `tests/e2e/smoke-test.sh` 与 `tests/e2e/toc-device-sim.py` toC 设备全流程模拟器，见 STRUCTURE §2.7） |
 
 ## 快速开始
 
@@ -42,10 +45,10 @@ cd backend && mvn spring-boot:run -pl counseling-app
 cd frontend/student-h5 && npm install && npm run dev
 ```
 
-启动任何服务前遵守端口检查红线（AGENTS.md §4）。
+启动任何服务前遵守端口检查红线（`.qoder/rules/core-red-lines.md` §2）。
 
 ## 约定
 
 - 目录结构与使用规则：[STRUCTURE.md](STRUCTURE.md)
-- Agent 工作规则：`AGENTS.md` + `.qoder/rules/`
+- Agent 工作规则：`AGENTS.md` + `.qoder/rules/`（Qoder / T3 Code）；`CLAUDE.md` 为 Claude Code 规则导航适配器
 - 设计文档与代码一致（底线规则）：改代码必同步文档、改文档必核对代码

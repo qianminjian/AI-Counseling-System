@@ -1,5 +1,7 @@
 # MindSafe 生产部署
 # 用法：cp .env.example .env && 编辑 .env && docker compose -f docker-compose.prod.yml up -d --build
+# 2026-12-19 远程复建：显式项目名 mindsafe（独立于遗留 deploy_* 数据卷；项目卷为 mindsafe_pgdata/mindsafe_redisdata/mindsafe_dbbackups）
+name: mindsafe
 
 services:
   postgres:

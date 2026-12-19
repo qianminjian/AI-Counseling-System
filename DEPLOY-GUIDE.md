@@ -469,3 +469,29 @@ docker compose -f docker-compose.monitoring.yml up -d
 业务告警（SlaEscalationScanner）仍走企业微信 Webhook（`ALERT_WECOM_WEBHOOK_URL`），两者独立。
 
 - **nginx 宿主服务探测**（F-30，板块11 P1-1 修复 2026-08-12）：后端容器经 `MINDSAFE_MONITORING_SERVICE_PROBES_NGINX` 探测宿主机 nginx `/health`。**默认空 = 不探测**（配置库不再硬编码公网 IP：换机部署不会静默指向旧主机地址产生假健康，公网地址也不外露入库）；真实部署时在 .env 填写宿主机可达地址，如 `MINDSAFE_MONITORING_SERVICE_PROBES_NGINX=http://<宿主机内网IP>`——未配置时该探测缺失会显式告警而非静默假健康。
+
+---
+
+## 2026-12-19 远程 UAT 复建记录（独立测试项目 `mindsafe`）
+
+> 背景：2026-11-03/04 生产环境清理后台账保留（生产数据未恢复）；2026-12-19 按项目负责人指令在同一远程服务器（`116.8.109.229`，mindsafe SSH 密钥登录）复建**独立 UAT 项目**用于 toC 全流程验证。权威验证记录见 `reports/toc-full-flow-2026-12-19.md`。
+
+### 已执行操作
+
+1. **目录与提权**：由 root 创建 `/guju/mindsafe` 并 chown 给 `mindsafe`（`/guju` 为 root 所有；不复用遗留 `deploy_pgdata`/`deploy_redisdata`/`deploy_dbbackups` 旧卷，也不删除它们）。
+2. **独立 Compose 项目**：`deploy/docker-compose.prod.yml` 顶层新增 `name: mindsafe`（项目卷 `mindsafe_pgdata`/`mindsafe_redisdata`/`mindsafe_dbbackups`；容器名仍为 `mindsafe-*`；网络 `mindsafe-internal` 固定名）。
+3. **代码同步**：因本次变更未 commit/push（以及 `deploy.sh` 干净工作树 + CI 门禁 + 全量 nginx 同步不适用于当前共享服务器），采用手动 `rsync` 同步 `backend/`（排除 target/.env）、`deploy/`（排除 .env）、`service-manager.sh`、`tests/e2e/`、`frontend/parent-h5/dist/` 至 `/guju/mindsafe`。
+4. **远程 `.env`**：新建 `/guju/mindsafe/deploy/.env`（600 权限；随机生成 DB/Redis/JWT/加密占位/Grafana 密钥；`SMS_PROVIDER=logging`；LLM 初始复用本机 `backend/.env` 的 DeepSeek 配置（2026-12-19 后由项目负责人通过安全卡片提供有效 DeepSeek API Key，已安全更新 `LLM_PRIMARY_API_KEY`）；用户提供的 `DASHSCOPE_API_KEY` 用于 TTS/ASR/备用模型）。**不写入本文件/仓库**。
+5. **镜像构建与启动**：
+   - `docker compose -f docker-compose.prod.yml build backend tts-service` 成功；`voice-service` 镜像构建进行中（Debian/PyPI 网络慢，apt 依赖 400MB+ 下载中；完成后 `docker compose up -d voice-service` 并补 `/voice/analyze` 验证）。
+   - `docker compose -f docker-compose.prod.yml up -d postgres redis backend tts-service`：pg/redis/backend/tts 均 healthy；Flyway 空库执行 **V1→V50** 成功（`tenants` 含 `TOC/active`）。
+6. **宿主 nginx（不改其他站点）**：当前 `/etc/nginx/nginx.conf` 的 `yun.gxjugu.com` server 块已承载其他站点（JuguIndex 等），**禁止运行 deploy.sh 的 `sync_host_nginx` 全量覆盖**（会覆盖现有宿主配置）。本次仅写入 `/etc/nginx/programs/mindsafe.conf`（旧 `mindsafe.conf.bak-20261104-104000` 已备份为 `mindsafe.conf.bak-20261219`），内容仅含 `/api/`（SSE 代理到 `127.0.0.1:18082`）与 `/parent/`（alias `/guju/mindsafe/frontend/parent-h5/dist/` + SPA fallback + CSP）；`nginx -t` 通过后 `nginx -s reload`。旧 `.bak` 含 `location = /`（与当前配置冲突），未直接恢复。
+7. **验证**：`tests/e2e/toc-device-sim.py --base-url https://yun.gxjugu.com` **PASS=35 FAIL=0**（含成长观察评估与跨家庭拒绝）；`/parent/`、`/parent/toc/login`、`/parent/toc/assessment` 返回 200。
+
+### 已知阻塞/后续注意
+
+- **真实 LLM 回复（已解决，2026-12-19）**：项目负责人通过安全卡片提供有效 DeepSeek API Key，已以原子写入方式更新 `/guju/mindsafe/deploy/.env` 的 `LLM_PRIMARY_API_KEY`（文件 600，mindsafe 属主；不回显、不进代码/日志）并重建 backend 容器；`toc-device-sim.py` 复测通过「AI 回复为真实模型输出（非降级话术）」断言，**PASS=35 FAIL=0**。DashScope 备用模型仍保留为降级链路。
+- **TTS/ASR**：`tts-service` healthy（cosyvoice-cloud）；`voice-service` 待镜像构建完成后启动（`SER_ENABLED=true`，`ASR_ENGINE=dashscope`）。
+- **备份**：未安装 cron；`deploy/backup-common.sh` 自动探测 `*_dbbackups` 会优先命中遗留 `deploy_dbbackups`，启用备份前须设 `BACKUP_VOLUME=mindsafe_dbbackups` 或清理旧卷（删卷需审批）。
+- **后续正常发版**：完成 commit/push + CI 后可使用 `deploy.sh`，但需注意 root 免密（本机当前 root 公钥未授权）与 `sync_host_nginx` 覆盖风险；共享服务器建议继续使用片段式 nginx 路由。
+- **远程 `.env` 变更属红线 #2**：后续调整密钥/模型配置需项目负责人确认。

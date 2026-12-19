@@ -12,17 +12,19 @@
 AI-Counseling-System/
 ├── AGENTS.md               # [同步区] Qoder 规则入口，由 sync-rules.sh 中央库同步
 ├── .qoder/rules/           # [同步区] 规则库，由 sync-rules.sh 中央库同步
+├── CLAUDE.md               # [项目自留] Claude Code / T3 Code 规则导航适配器（导入 .qoder/rules）
 ├── sync-rules.sh           # 规则同步脚本
 ├── STRUCTURE.md            # 本文件：目录结构约定
 ├── README.md               # 项目入口导航
 │
-├── design/                 # 设计层：BEACON.md + 总览/跟踪表 + 12 份合并设计文档（单一事实源）+ doing/（进行中子设计文档）+ his/（历史归档）+ frozen/（34/38-43/58 冻结区）
+├── design/                 # 设计层：BEACON.md + 总览/跟踪表 + 14 份合并设计文档（单一事实源：01–13、15）+ doing/（进行中子设计文档）+ his/（历史归档）+ frozen/（20 份冻结区，见 §2.2）
 ├── doc/                    # 历史物料归档层（只读留档，全部在 doc/his/，冲突以 design/*.md 为准）
 │   └── his/                #   全量历史物料：15 份原始 docx + 早期需求/探索产物 + 警示说明
 ├── scripts/                # 工具脚本：文档生成、数据处理等一次性/辅助脚本
 │
 ├── backend/                # 后端源代码（Java 21 + Spring Boot 3 + Spring AI，Maven 多模块，详见 §2.5）
 ├── frontend/               # 前端应用组（React + Vite，详见 §2.6）
+├── firmware/               # 硬件终端固件（ESP32-S3 ESP-IDF 工程，doing/100，详见 §2.15）
 ├── tests/                  # 跨模块测试（常规测试在模块/应用内，详见 §2.7）
 │   ├── unit/               #   跨模块单元测试（备用；常规单元测试在模块内）
 │   ├── integration/        #   集成测试：跨模块、含 DB/API/LLM 调用
@@ -52,17 +54,17 @@ AI-Counseling-System/
 
 - **存什么**：
   - `BEACON.md` — 项目明灯文件（设计决策、范围、当前状态），**唯一强制**
-  - `DESIGN-OVERVIEW.md` — 设计文档总览 v6.9（12 份合并文档目录导航 + 旧编号对照表 + 关键摘要 + doing 区说明）
+  - `DESIGN-OVERVIEW.md` — 设计文档总览（14 份合并文档目录导航 + 旧编号对照表 + 关键摘要 + doing 区说明）
   - `TASK-TRACKER.md` — 任务跟踪表（文档整合任务 + MVP 开发任务 + 决策/风险/里程碑）
-  - `01_系统概述与产品功能说明.md` ~ `12_家长端功能详细设计.md` — **12 份合并设计文档（md 格式，当前单一事实源）**：01 概述/02 数据库/03 技术架构/04 部署/05 测试/06 配置与外部服务/07 商业化合规/08 概要设计（三端+接口）/09 学生端上卷（对话引擎与安全）/10 学生端下卷（个性化与情感交互）/11 老师端/12 家长端；每份含合并来源标注与任务归口总表
+  - `01_系统概述与产品功能说明.md` ~ `15_自动化测试设计.md` — **14 份合并设计文档（md 格式，当前单一事实源：01–13、15）**：01 概述/02 数据库/03 技术架构/04 部署/05 测试/06 配置与外部服务/07 商业化合规/08 概要设计（三端+接口）/09 学生端上卷（对话引擎与安全）/10 学生端下卷（个性化与情感交互）/11 老师端/12 家长端/13 领域词汇表/15 自动化测试设计；每份含合并来源标注与任务归口总表
   - `his/` — **历史设计文档归档**（50 份旧编号文档 + 已合并的 doing 子文档，只读溯源，编号对照见 DESIGN-OVERVIEW §二）
-  - `doing/` — **进行中子设计文档**（独立主题文档，编号接续 01-57 如 `58_xxx.md`；开发期只迭代本区，12 份主文档冻结；开发完成由开发人员主动发起「合并设计文档」，仅并入最终态后归档 his，规则见 `.qoder/rules/design-document-management.md`）
-  - `frozen/` — **冻结区**（真正冻结的远期任务，触发条件未到不实施、不合并，待后续开发时整合）：34 量表数字化/38 计费配额/39 画像量化与 AB 实验/40 水平扩展/41 信创适配/42 部署架构升级/43 家长端小程序化/58 转人工与安全模式/59 量表施测/60 商用合规备案/61 外部服务接入/62 研究数据脱敏/73 实体机器人/74 无屏交互终端（14 份，2026-08-08 D-16 对齐）
+  - `doing/` — **进行中子设计文档**（独立主题文档，编号接续 01-57 如 `58_xxx.md`；开发期只迭代本区，14 份主文档冻结；开发完成由开发人员主动发起「合并设计文档」，仅并入最终态后归档 his，规则见 `.qoder/rules/design-document-management.md`）。**当前进行中**：`doing/100`（终端对话版本 ESP32-S3，DOC-129）、`doing/101`（硬件终端后续实施待办与执行手册，DOC-130，⏸️ 暂缓）、`doing/102`（toC 儿童陪伴聊天助手升级方案与 SPEC，DOC-131，Phase A 已实施）
+  - `frozen/` — **冻结区**（真正冻结的远期任务，触发条件未到不实施、不合并，待后续开发时整合）：34 量表数字化/38 计费配额/39 画像量化与 AB 实验/40 水平扩展/41 信创适配/42 部署架构升级/43 家长端小程序化/58 转人工与安全模式/59 量表施测/60 商用合规备案/61 外部服务接入/62 研究数据脱敏/73 实体机器人/87 LLM 成本跟踪/88 企微告警推送/89 toC 数据链路/90 声纹向量化/91 平台表 schema 边界/92 前端 DTO 生成器/93 学校初始化写路径收敛（20 份，2026-12-15 对齐）
   - `*-PLAN.md` — Plan Mode 产出的执行计划（按 design-persistence.md §6 硬性要求）
   - `demo/` — 交互原型（独立 HTML Demo，供设计选型/现场预览，不参与前端构建，与旧 design/19 界面详设配套）
   - `discussion/`（可选）多轮设计讨论摘要；`decisions/`（可选）ADR；`reference/`（可选）外部参考
-- **命名约定（doing 工作流，2026-08-05 起）**：独立主题设计文档一律生成在 `design/doing/`，沿用 `NN_主题.md` 编号制、接续旧编号（58 起）；开发迭代只改 doing 子文档或新增子文档，**不允许修改 12 份主设计文档**；开发完成由开发人员主动发起「合并设计文档」→ 按归属并入 12 份主文档（仅最终态）→ doing 归档 `design/his/`
-- **文档权威性**：以 12 份合并 `design/*.md` 为准；历史文档（`design/his/`）与原始 docx（`doc/his/`）仅作溯源，冲突时以合并文档为准
+- **命名约定（doing 工作流，2026-08-05 起）**：独立主题设计文档一律生成在 `design/doing/`，沿用 `NN_主题.md` 编号制、接续旧编号（58 起）；开发迭代只改 doing 子文档或新增子文档，**不允许修改 14 份主设计文档**；开发完成由开发人员主动发起「合并设计文档」→ 按归属并入 14 份主文档（仅最终态）→ doing 归档 `design/his/`
+- **文档权威性**：以 14 份合并 `design/*.md` 为准；历史文档（`design/his/`）与原始 docx（`doc/his/`）仅作溯源，冲突时以合并文档为准
 - **读取时机**：任何新任务启动前，先读 `BEACON.md`；查设计细节先读 `DESIGN-OVERVIEW.md` 导航
 
 ### 2.2.1 `doc/` — 历史物料归档（已并入 `doc/his/`）
@@ -152,6 +154,7 @@ frontend/
 | `mvn test -Dtest=XxxTest` | 单个测试类 | 同上 |
 | `npm test`（各 frontend/* 目录） | 前端单元/组件（Vitest） | `frontend/*/coverage/` |
 | `tests/e2e/smoke-test.sh` | E2E 冒烟（curl 脚本，需先启动服务） | 终端输出 |
+| `tests/e2e/toc-device-sim.py` | toC 家庭版设备全流程模拟器（Python 标准库：注册/双 token/档案/设备绑定/偏好/跨家庭隔离/对话 SSE/TTS/成长观察评估/HMAC 续期/隐私删除；`--base-url` 远程 UAT 验证） | 终端 PASS/FAIL 汇总 |
 
 - 覆盖率：JaCoCo，报告 `target/site/jacoco/index.html`
 - 报告均为 gitignore 产物，CI 通过 artifacts 保留，本地直查 target 目录
@@ -278,6 +281,11 @@ prompts/
 - **审核状态约定**：文件头部标注 `审核状态：待审核/已审核`；**未经项目负责人审核的语料禁止入库**（design/09 上卷知识库章节定稿流程与审核门禁）
 - **命名**：`NN-主题_vN.md`，语料条目格式遵循 design/09 上卷知识库章节元数据规范
 
+### 2.15 `firmware/` — 硬件终端固件
+
+- **存什么**：`firmware/esp32-terminal/` — toC 家庭版终端（LCKFB-SZPI-ESP32-S3-VA，立创·实战派 ESP32-S3）ESP-IDF 固件工程；设计与协议见 `design/doing/100_终端对话版本_ESP32-S3硬件接入方案与SPEC.md`；**2026-12-19 起硬件终端暂缓实施**，后续待办/执行手册见 `design/doing/101_硬件终端_ESP32-S3_后续实施待办与执行手册.md`（DOC-130，HW-001~013）；toC 对话定位升级见 `design/doing/102`（固件文案适配随 doing/101）。官方 BSP 复用与依赖版本已与官方 IDF5.4 例程包核对一致（见 `firmware/esp32-terminal/THIRD_PARTY_NOTICES.md`）
+- **规则**：固件与后端接口契约以 doing/100 §4.4 为准；改动涉及服务端接口/设备码/协议时同步更新 doing/100；构建依赖见 `main/idf_component.yml`，构建/烧录说明见 `firmware/esp32-terminal/README.md`；不得在固件中硬编码学生数据/密钥（deviceToken/deviceSecret 存 NVS）
+
 ---
 
 ## 3. 同步区边界（重要）
@@ -285,7 +293,7 @@ prompts/
 | 路径 | 性质 | 规则 |
 |------|------|------|
 | `AGENTS.md`、`.qoder/rules/` | 中央库同步区 | **禁止写入项目特有内容**，会被 sync-rules.sh 覆盖/告警；改规则去中央库改 |
-| `STRUCTURE.md`、`README.md`、`design/`、`doc/`（含 `doc/his/`）、`scripts/`、`backend/`、`frontend/`、`tests/`、`deploy/`、`data/`、`reports/`、`tmp/` | 项目自留区 | 项目特有内容全部放这里 |
+| `CLAUDE.md`、`STRUCTURE.md`、`README.md`、`design/`、`doc/`（含 `doc/his/`）、`scripts/`、`backend/`、`frontend/`、`firmware/`、`tests/`、`deploy/`、`data/`、`reports/`、`tmp/` | 项目自留区 | 项目特有内容全部放这里（`CLAUDE.md` 为 Claude Code / T3 Code 规则导航适配器，正文仍指向 `.qoder/rules/`） |
 
 ---
 
@@ -321,3 +329,4 @@ prompts/
 | 2026-07-29 | 幽灵项清偿收尾：上条修订声称完成但正文残留未改——pnpm 命令/workspace 表述改 npm（三应用各自独立管理）、redis.conf 幽灵条目删除、counseling-tenant 多租户迁移执行器表述改为 tenant_template 共享 schema 事实、§2.9 deploy/ 树补齐实际文件 | 审计复核发现变更记录虚标（声称已改实际未改），如实补完 |
 | 2026-07-28 | 设计文档整体规整：§2.2 全面更新——58 份旧文档合并为 **12 份合并文档**（01 概述/02 数据库/03 架构/04 部署/05 测试/06 配置/07 商业化合规/08 概要/09 学生端上卷/10 学生端下卷/11 老师端/12 家长端），旧文档（50 份）归档 `design/his/`，frozen/（34/38-43/58）不合并待后续整合；§2.5/§2.10/§2.12/§2.14 旧编号引用全部更新为新合并文档编号 | 用户指令：设计文档整体规整（合并分类、最终设计方法输出、旧文档归档、冻结文档不动） |
 | 2026-07-29 | doc/ 根目录 15 份原始 docx + README.md 全量归档至 `doc/his/`（git mv），doc/ 仅存 his/；§1 目录树/§2.1/§2.2/§2.2.1 同步 | 用户指令：doc/ 文档全部归档至 his/，废弃作历史材料 |
+| 2026-12-19 | 登记 doing/100（DOC-129 终端对话版本 ESP32-S3）、doing/101（DOC-130 硬件终端后续实施待办与执行手册，⏸️ 暂缓）、doing/102（DOC-131 toC 儿童陪伴聊天助手升级方案与 SPEC，Phase A 已实施）；§2.2 doing 状态、§2.7 新增 `tests/e2e/toc-device-sim.py`、§2.15 firmware 后续实施指引更新 | 项目负责人 2026-12-19 指令：硬件终端待办持久化；服务端 toC 全流程完善与远程 UAT 部署；toC 陪伴聊天助手升级；全面文档同步 |
