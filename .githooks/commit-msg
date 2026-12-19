@@ -11,4 +11,4 @@
 # ============================================================
 set -euo pipefail
 PROJECT_ROOT="$(git rev-parse --show-toplevel)"
-exec bash "$PROJECT_ROOT/scripts/check-commit.sh" --staged
+exec bash "$PROJECT_ROOT/scripts/check-commit.sh" --staged "$@"
