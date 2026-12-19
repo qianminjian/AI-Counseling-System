@@ -20,6 +20,7 @@ import com.mindsafe.common.dto.chat.StreamMessageEvent;
 import com.mindsafe.common.dto.risk.RiskDetectionResult;
 import com.mindsafe.common.enums.RiskLevel;
 import com.mindsafe.common.exception.BizException;
+import com.mindsafe.common.tenant.TocTenant;
 import com.mindsafe.domain.entity.CounselingSession;
 import com.mindsafe.domain.entity.User;
 import com.mindsafe.domain.mapper.UserMapper;
@@ -164,7 +165,10 @@ public class ConversationServiceImpl implements ConversationService {
         // 告知完成标记复用 message_summary：senderType='ai' + turnCount=0（正常 AI 摘要 turn>=1，具唯一区分性），
         // 该记录同时作为合规审计凭据，不新增 DB 字段。BA-11：查询与落库收编 MessageSummaryService。
         if (!messageSummaryService.hasConfidentialityNotice(tenantId, studentUserId)) {
-            String notice = ConfidentialityNotice.forGrade(grade);
+            // doing/102：toC 家庭版使用家庭陪伴告知（去校园/老师表述）；toB 保持原告知不变
+            String notice = TocTenant.TENANT_ID.equals(tenantId)
+                    ? ConfidentialityNotice.forTocGrade(grade)
+                    : ConfidentialityNotice.forGrade(grade);
             greeting = greeting + "\n\n" + notice;
             messageSummaryService.insertConfidentialityNotice(tenantId, studentUserId, sessionId, notice);
             log.info("保密边界告知已注入并落库: sessionId={}, student={}, grade={}", sessionId, studentUserId, grade);

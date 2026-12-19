@@ -28,4 +28,23 @@ public final class ConfidentialityNotice {
     public static String forGrade(int grade) {
         return grade <= 2 ? NOTICE_LOWER_GRADE : NOTICE_STANDARD;
     }
+
+    /** toC 家庭版 1-2 年级告知（doing/102：陪伴聊天定位，去校园/老师表述，告知成长小结给爸妈） */
+    public static final String TOC_NOTICE_LOWER_GRADE = """
+            波波先跟你说三件小事哦：
+            ① 我会陪你聊天、讲故事、一起学好玩的知识。
+            ② 你说的话我会保护隐私，只把成长小收获告诉爸爸妈妈。
+            ③ 如果你有危险，我一定会告诉爸爸妈妈或能保护你的大人。""";
+
+    /** toC 家庭版 3-6 年级告知（含「不是医生」定位） */
+    public static final String TOC_NOTICE_STANDARD = """
+            在开始之前，波波想跟你说三件小事：
+            ① 我是陪你聊天、讲故事、学知识的伙伴，不是医生，也不能代替爸爸妈妈。
+            ② 你说的话我会保护隐私，只把成长小收获告诉爸爸妈妈。
+            ③ 如果你可能有危险，我一定会告诉能保护你的大人，因为你的安全最重要。""";
+
+    /** toC 家庭版分年级告知（TOC 租户专用；toB 仍用 {@link #forGrade(int)}） */
+    public static String forTocGrade(int grade) {
+        return grade <= 2 ? TOC_NOTICE_LOWER_GRADE : TOC_NOTICE_STANDARD;
+    }
 }

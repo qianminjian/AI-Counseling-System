@@ -194,7 +194,7 @@ class P2BatchTest {
         @Test
         @DisplayName("模板矩阵包含 14 个生效模板（与 design/18 §0 + prompts/ 文件对齐）")
         void matrix() {
-            assertThat(registry.getMatrix()).hasSize(14);
+            assertThat(registry.getMatrix()).hasSize(15);
             assertThat(registry.findActive("EMO_001")).isNotNull();
             assertThat(registry.findActive("EMO_001").status())
                     .isEqualTo(TemplateMatrixRegistry.TemplateStatus.ACTIVE);

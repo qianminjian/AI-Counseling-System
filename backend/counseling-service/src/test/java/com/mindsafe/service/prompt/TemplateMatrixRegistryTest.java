@@ -33,7 +33,7 @@ class TemplateMatrixRegistryTest {
                 "SYS_001", "SAF_001", "SAF_002",
                 "LANG_001", "LANG_002", "LANG_003",
                 "EMO_001", "SKL_001", "SKL_002", "SKL_003",
-                "TSK_001", "TSK_002", "TSK_003", "TSK_004");
+                "TSK_001", "TSK_002", "TSK_003", "TSK_004", "TOC_001");
         assertEquals(expected, keys);
     }
 

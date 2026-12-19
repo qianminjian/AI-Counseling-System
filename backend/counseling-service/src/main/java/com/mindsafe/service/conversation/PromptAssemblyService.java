@@ -2,9 +2,11 @@ package com.mindsafe.service.conversation;
 
 import com.mindsafe.ai.cbt.CbtStageRouter;
 import com.mindsafe.ai.prompt.PromptTemplateService;
+import com.mindsafe.common.tenant.TocTenant;
 import com.mindsafe.service.prompt.PromptVersionService;
 import org.springframework.stereotype.Service;
 
+import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
 
@@ -22,6 +24,10 @@ import java.util.UUID;
 public class PromptAssemblyService {
 
     private static final String DEFAULT_SCHOOL_POLICY = "默认：发现高风险立即通知心理老师。";
+    /** doing/102：toC 家庭版家庭政策（陪伴聊天为主、非显性心理评估、安全风险找大人） */
+    private static final String TOC_FAMILY_POLICY =
+            "家庭陪伴场景：以陪伴聊天、讲故事、聊知识、玩小游戏为主，不进行显性心理评估或诊断；"
+                    + "保护孩子隐私，只把成长小结告诉家长；发现安全风险时立即告诉孩子你会请家长或其他可信大人一起帮忙。";
 
     private final PromptVersionService promptVersionService;
     private final CbtStageRouter cbtStageRouter;
@@ -46,19 +52,30 @@ public class PromptAssemblyService {
     public AssembledPrompt assembleMainPrompt(UUID tenantId, UUID studentUserId, int effectiveGrade,
                                               String emotionTag, Map<String, String> emoTemplateVars,
                                               CbtStageRouter.StageMark stageMark, String ragContext, String gender) {
+        boolean tocFamily = TocTenant.TENANT_ID.equals(tenantId);
         PromptVersionService.ResolvedPrompt sysResolved = resolveSys(tenantId, studentUserId, effectiveGrade, emotionTag);
         PromptVersionService.ResolvedPrompt langResolved = promptVersionService.resolveRaw(
                 tenantId, langKeyOf(effectiveGrade), studentUserId);
         PromptVersionService.ResolvedPrompt styleResolved = promptVersionService.resolve(
                 tenantId, genderStyleKeyOf(gender, effectiveGrade), studentUserId, Map.of());
+        // doing/102：toC 陪伴聊天场景覆盖 CBT 门控话术（不做认知重构/心理训练），保留其余情绪策略变量
+        Map<String, String> effectiveEmoVars = emoTemplateVars;
+        if (tocFamily) {
+            effectiveEmoVars = new HashMap<>(emoTemplateVars == null ? Map.of() : emoTemplateVars);
+            effectiveEmoVars.put("cbt_gate",
+                    "家庭陪伴聊天场景：不做认知重构或心理训练，用自然聊天/故事/游戏回应；如孩子有情绪，先温和接住");
+        }
         PromptVersionService.ResolvedPrompt emoResolved = promptVersionService.resolve(
-                tenantId, PromptTemplateService.KEY_EMO_001, studentUserId, emoTemplateVars);
+                tenantId, PromptTemplateService.KEY_EMO_001, studentUserId, effectiveEmoVars);
 
         StringBuilder prompt = new StringBuilder(sysResolved.content())
                 .append("\n\n").append(langResolved.content())
                 .append("\n\n").append(styleResolved.content())
-                .append("\n\n").append(emoResolved.content())
-                .append("\n\n").append(cbtStageRouter.stageDirective(stageMark));
+                .append("\n\n").append(emoResolved.content());
+        // doing/102：toC 家庭版不注入 CBT 阶段指令（toB 保持不变）
+        if (!tocFamily) {
+            prompt.append("\n\n").append(cbtStageRouter.stageDirective(stageMark));
+        }
         if (ragContext != null && !ragContext.isEmpty()) {
             prompt.append("\n\n").append(ragContext);
         }
@@ -84,15 +101,19 @@ public class PromptAssemblyService {
                 + "\n\n" + nudgeResolved.content();
     }
 
-    /** SYS_001 版本路由（DB 优先 + A/B 灰度，AI-005/ARCH-010 D4） */
+    /** SYS_001 版本路由（DB 优先 + A/B 灰度，AI-005/ARCH-010 D4）；toC 租户走 SYS_TOC_001（doing/102） */
     private PromptVersionService.ResolvedPrompt resolveSys(UUID tenantId, UUID studentUserId,
                                                            int effectiveGrade, String emotionTag) {
-        return promptVersionService.resolve(tenantId, PromptTemplateService.KEY_SYS_001, studentUserId, Map.of(
-                "grade_level", gradeLevelOf(effectiveGrade),
-                "emotion_tag", emotionTag != null ? emotionTag : "",
-                "school_policy", DEFAULT_SCHOOL_POLICY,
-                "session_mode", "normal_counseling"
-        ));
+        boolean tocFamily = TocTenant.TENANT_ID.equals(tenantId);
+        Map<String, String> vars = new HashMap<>();
+        vars.put("grade_level", gradeLevelOf(effectiveGrade));
+        vars.put("emotion_tag", emotionTag != null ? emotionTag : "");
+        vars.put("school_policy", tocFamily ? TOC_FAMILY_POLICY : DEFAULT_SCHOOL_POLICY);
+        vars.put("family_policy", tocFamily ? TOC_FAMILY_POLICY : DEFAULT_SCHOOL_POLICY);
+        vars.put("session_mode", tocFamily ? "companion_chat" : "normal_counseling");
+        return promptVersionService.resolve(tenantId,
+                tocFamily ? PromptTemplateService.KEY_SYS_TOC_001 : PromptTemplateService.KEY_SYS_001,
+                studentUserId, vars);
     }
 
     /** 年级分层标签：≤2 → 1-2，3-4 → 3-4，≥5 → 5-6 */

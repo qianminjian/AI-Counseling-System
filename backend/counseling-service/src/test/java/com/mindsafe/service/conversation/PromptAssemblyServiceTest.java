@@ -139,6 +139,33 @@ class PromptAssemblyServiceTest {
             verify(promptVersionService).resolve(eq(TENANT_ID), eq("SYS_001"), eq(STUDENT_ID),
                     org.mockito.ArgumentMatchers.argThat(vars -> "5-6".equals(vars.get("grade_level"))));
         }
+
+        @Test
+        @DisplayName("doing/102 TOC 租户：改用 SYS_TOC_001 + companion_chat + 不注入 CBT 指令（toB 回归零影响）")
+        void assembleMain_tocCompanionBranch() {
+            UUID tocTenant = com.mindsafe.common.tenant.TocTenant.TENANT_ID;
+            when(promptVersionService.resolve(eq(tocTenant), eq("TOC_001"), eq(STUDENT_ID), any()))
+                    .thenReturn(resolved("【陪伴系统】"));
+            when(promptVersionService.resolveRaw(eq(tocTenant), eq("LANG_001"), eq(STUDENT_ID)))
+                    .thenReturn(resolved("【语言】"));
+            when(promptVersionService.resolve(eq(tocTenant), eq("GENDER_STYLE_MALE_LOW"), eq(STUDENT_ID), any()))
+                    .thenReturn(resolved("【风格】"));
+            when(promptVersionService.resolve(eq(tocTenant), eq("EMO_001"), eq(STUDENT_ID),
+                    org.mockito.ArgumentMatchers.argThat(vars ->
+                            vars.get("cbt_gate") != null && vars.get("cbt_gate").contains("陪伴聊天"))))
+                    .thenReturn(resolved("【情绪】"));
+
+            PromptAssemblyService.AssembledPrompt prompt = service.assembleMainPrompt(tocTenant, STUDENT_ID,
+                    2, "nervous", Map.of("cbt_gate", "旧认知话术"), mockStageMark(), "【RAG】", "male");
+
+            assertThat(prompt.content()).isEqualTo("【陪伴系统】\n\n【语言】\n\n【风格】\n\n【情绪】\n\n【RAG】");
+            verify(promptVersionService).resolve(eq(tocTenant), eq("TOC_001"), eq(STUDENT_ID),
+                    org.mockito.ArgumentMatchers.argThat(vars ->
+                            "companion_chat".equals(vars.get("session_mode"))
+                                    && vars.get("family_policy") != null
+                                    && vars.get("family_policy").contains("陪伴")));
+            verify(cbtStageRouter, never()).stageDirective(any());
+        }
     }
 
     @Nested

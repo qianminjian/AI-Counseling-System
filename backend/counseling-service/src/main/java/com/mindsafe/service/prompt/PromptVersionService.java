@@ -37,6 +37,7 @@ public class PromptVersionService {
     /** 模板 key → classpath 路径映射（复用 PromptTemplateService 常量） */
     private static final Map<String, String> KEY_TO_CLASSPATH = Map.ofEntries(
             Map.entry(PromptTemplateService.KEY_SYS_001, PromptTemplateService.SYS_001),
+            Map.entry(PromptTemplateService.KEY_SYS_TOC_001, PromptTemplateService.SYS_TOC_001),
             Map.entry("SAF_001", PromptTemplateService.SAF_001),
             Map.entry("SAF_002", PromptTemplateService.SAF_002),
             Map.entry("LANG_001", PromptTemplateService.LANG_001),

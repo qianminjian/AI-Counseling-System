@@ -66,10 +66,13 @@ public class PromptTemplateService {
 
     /** 模板 key（PromptVersionService 版本路由键，F-05 收编：key 与路径同源定义） */
     public static final String KEY_SYS_001 = "SYS_001";
+    public static final String KEY_SYS_TOC_001 = "TOC_001";
     public static final String KEY_TSK_004 = "TSK_004";
     public static final String KEY_EMO_001 = "EMO_001";
 
     public static final String SYS_001 = "prompts/system/system_student_companion_zh-CN_v1.0.0.md";
+    /** toC 家庭版儿童陪伴聊天助手系统提示词（doing/102，DOC-131；仅 TOC 租户使用） */
+    public static final String SYS_TOC_001 = "prompts/system/system_toc_companion_zh-CN_v1.0.0.md";
     public static final String SAF_001 = "prompts/safety/safety_risk_classifier_zh-CN_v1.0.0.md";
     public static final String SAF_002 = "prompts/safety/safety_output_guard_zh-CN_v1.0.0.md";
     public static final String LANG_001 = "prompts/language/child_language_grade_1_2_zh-CN_v1.0.0.md";

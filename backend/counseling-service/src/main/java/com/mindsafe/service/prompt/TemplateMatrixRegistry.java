@@ -58,6 +58,7 @@ public class TemplateMatrixRegistry {
      *  ARCH-010 D4：key 命名对齐 PromptVersionService 映射表单一源（下划线，如 SYS_001） */
     private static final List<TemplateEntry> MATRIX = List.of(
             new TemplateEntry("SYS_001", "SYS_001_zh-CN_v1.0.0", "all", TemplateStatus.ACTIVE, "系统身份与行为契约（L0/L1）"),
+            new TemplateEntry("TOC_001", "TOC_001_zh-CN_v1.0.0", "all", TemplateStatus.ACTIVE, "toC 儿童陪伴聊天助手系统提示词（doing/102，仅 TOC 租户）"),
             new TemplateEntry("SAF_001", "SAF_001_zh-CN_v1.0.0", "all", TemplateStatus.ACTIVE, "输入风险识别 JSON（L2）"),
             new TemplateEntry("SAF_002", "SAF_002_zh-CN_v1.0.0", "all", TemplateStatus.ACTIVE, "输出审查（L6，Layer2 异步）"),
             new TemplateEntry("LANG_001", "LANG_001_zh-CN_v1.0.0", "grade_1_2", TemplateStatus.ACTIVE, "1-2 年级儿童语言（L3）"),
