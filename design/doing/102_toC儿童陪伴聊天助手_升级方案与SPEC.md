@@ -1,0 +1,241 @@
+# doing/102 toC 儿童陪伴聊天助手 · 升级方案与 SPEC
+
+> 创建：2026-12-19 | 状态：✅ Phase A 已实施并部署远程 UAT 验证（2026-12-19） | 来源：项目负责人 2026-12-19 指令
+> 定位：toC 家庭版「波波小伙伴」从**显性心理陪伴/辅导助手**升级为**儿童陪伴聊天助手**（聊天/知识交流/故事儿歌等），
+> 在**不显性心理评估**的前提下，通过聊天过程收集信息 → 转化为心理/成长评估结果 → 分级处置与预警；
+> 输出内容面向儿童严格合规。**toB 校园版行为不变**（仅 `tenantId == TOC` 分支生效）。
+> 关联：`design/doing/100`（终端对话接入/D-08 冻结口径）、`design/doing/101`（硬件终端后续待办，固件文案适配后续随其执行）、`design/his/85`（toC 家庭版）、`design/frozen/89`（TOC-004/005 原冻结归口；本专题经项目负责人 2026-12-19 指令重新纳入 toC 评估/预警范围）。
+
+---
+
+## 一、背景与目标
+
+### 1.1 背景
+
+- 当前 toC 复用 toB 学生对话引擎：`SYS_001` 系统提示词为「校园心理陪伴 AI」「必要时找老师」「学校流程」，
+  明显偏校园心理辅导；家长端无 toC 成长/评估结果展示；TOC-004（成长报告）/ TOC-005（家长预警）按 D-08 冻结。
+- 项目负责人 2026-12-19 指令：toC 定位转向**儿童陪伴聊天助手**——日常聊天、知识交流、故事/儿歌/歌唱等，
+  不显性为心理评估；在陪伴过程中自然收集信息，后台转化为心理评估结果，并按等级采取不同处置与预警；
+  全链路输出必须注意儿童对象合规性。
+
+### 1.2 目标（可验证）
+
+1. **定位去心理化（对孩子）**：toC 孩子侧提示词/首会话告知去除「心理辅导/老师/评估」显性表述，改为陪伴聊天伙伴；
+   覆盖自由聊天、知识问答、故事/儿歌/歌唱（原创或公有领域，不整段复述受版权保护歌词）、情绪倾诉陪伴。
+2. **聊天中自然收集信息（不追问、不设题）**：依赖既有风险识别（关键词硬规则 + 语义分类）与会话摘要/画像提炼，
+   不为了评估而追问隐私/创伤细节；后台提取情绪、压力、社交求助、兴趣、韧性等非临床信号。
+3. **心理/成长评估结果**：对每个孩子生成结构化「成长观察（非医疗诊断）」——等级 L0~L4 + 多维度摘要 + 建议 + 预警；
+   仅基于摘要/统计，**不向家长返回原始对话**。
+4. **不同等级不同处置、预警**：
+   - 孩子侧：L0/L1 正常陪伴；L2 温和支持；L3 安全优先的安抚/引导找可信大人（不继续知识/歌唱玩法）；
+     L4（RED）继续走既有硬短路危机安全回复 + 安全模式。
+   - 家长侧：L0 无提醒；L1 仅展示轻微提示；L2 家长端展示「建议关注」卡片；L3 家长端预警 + 监护人短信（经统一 SmsService，试点 logging）；L4 紧急预警 + 短信 + 引导立即陪伴/专业支持；同等级按时间窗去重防骚扰。
+5. **儿童输出合规**：不诊断/不治疗/不承诺疗效、不输出危害方法/暴力色情/政治敏感/歧视/恐怖内容、
+   不索取真实姓名学校地址电话照片、不诱导「和波波的小秘密」/依赖、不冒充真人、知识不确定不编造、
+   歌唱不侵权；安全风险优先级高于一切。
+
+### 1.3 非目标（本轮不做）
+
+- 不做独立 toC 对话引擎/新表结构（KISS/YAGNI，复用既有 tenant_template 数据与引擎；Phase A 无 DB schema 变更）。
+- 不做医疗/临床诊断或量表施测（合规红线；量表接线仍冻结）。
+- 不做真实歌声合成/伴奏（TTS 仅朗读；歌唱以歌词联想/儿歌创编文本形式）。
+- 不改 toB 提示词、toB 教师告警链路与既有风险分级红线。
+- 固件端 UI/文案适配随 doing/101 硬件终端任务（暂缓）。
+
+---
+
+## 二、深度分析与评估
+
+### 2.1 现状盘点（代码实态）
+
+| 模块 | 现状 | 与目标差距 |
+|------|------|-----------|
+| 系统提示词 `SYS_001` | `prompts/system/system_student_companion_zh-CN_v1.0.0.md`：校园心理陪伴 AI、找老师、学校流程 | toC 必须切换为陪伴聊天定位 + 家庭边界 |
+| Prompt 组装 `PromptAssemblyService` | 固定 `SYS_001 → LANG → GENDER_STYLE → EMO_001 → CBT 指令 → RAG`，无租户分支 | 需 `TOC` 分支：`TOC_001`、家庭告知、弱化 CBT/心理化指令 |
+| 首会话告知 `ConfidentialityNotice` | 「学校/老师一般看不到」 | 需 toC 版（家长/可信大人，去老师/咨询表述） |
+| 风险识别 `ConversationRiskProcessor` | 关键词硬规则 + 语义分类（只升不降）+ 语音情绪融合 + 风险事件落库 + RED 硬短路/安全模式；ORANGE 锁定安全策略 | 能力强，可复用；缺 TOC 家长侧预警（SMS/评估联动） |
+| 摘要/画像 `MessageSummaryService` / `StudentProfileService` / `conversation_insights` | 会话结束异步生成会话摘要、画像增量、关键事件；`student_profiles` 存 6 维 JSONB（无原始对话） | 可作评估数据源；缺 toC 评估聚合与家长展示 |
+| toC 家长端 | 已有账号/档案/设备/偏好/隐私控制；无成长观察/预警页 | 需新增评估查询接口 + 家长端「成长观察」页 |
+| TOC-004/005 | 冻结（D-08） | 本专题按 2026-12-19 负责人指令解冻 toC 评估/预警需求（限定在非诊断、摘要级） |
+
+### 2.2 方案比较与选型
+
+| 方案 | 内容 | 优点 | 缺点 | 结论 |
+|------|------|------|------|------|
+| A 仅改提示词 | 替换 toC 系统提示词为陪伴定位 | 最快 | 无评估结果/无分级预警/家长无感知，不满足目标 | 否决 |
+| **B 提示词 + 服务端评估聚合 + 分级预警 + 家长端展示（推荐）** | TOC 分支提示词 + 输出合规；新增评估聚合服务（读既有 risk/session/summary/profile 数据，按需计算 L0~L4 与维度）+ 家庭预警服务（ORANGE/RED 短信+去重）+ 家长端成长观察页 | 复用既有引擎与数据，无 schema 变更，toB 零影响，可快速上线验证 | 评估为规则聚合（非 LLM 深层评估），后续可迭代 Phase B | **采纳** |
+| C 新建独立 toC 陪伴/评估引擎 | 新表/新对话管线/独立评估模型 | 长期空间大 | 复杂度/合规/工期高，违背 KISS/YAGNI，toB 回归风险 | 否决（Phase B 再评估） |
+
+### 2.3 合规与伦理评估（红线 #7：AI 只提供信息，合规口径需项目负责人/法务确认）
+
+1. **「不显性心理评估」≠ 欺骗**：孩子侧不以「心理测评/辅导」包装，但仍须如实说明是 AI 伙伴、不是医生，
+   且**告知家长会看到成长小结、涉及安全会告知大人**；不得承诺「绝对保密」。
+2. **监护人同意与隐私**：延续 toC 家长创建档案即留痕 `guardian_consent`（v1.0）；评估结果只给摘要/等级，
+   **绝不返回原始对话**；不采集无关 PII（真实姓名/校名/住址/电话/照片），原件脱敏与最小化沿用既有机制。
+3. **非医疗诊断**：所有家长端展示必须带「非医疗诊断、不能替代专业评估」声明；不使用疾病标签/疗效承诺；
+   L3/L4 仅提示「需要关注/建议寻求专业支持」，不做诊断结论。
+4. **儿童内容合规**：防自伤/暴力/色情/恐怖/歧视/政治敏感；防诱导依赖/孤立（「只有波波懂你」「别告诉爸妈」）；
+   知识回答适龄、不编造（不确定就说不知道）；歌唱/儿歌不整段复述受版权保护歌词（原创/公有领域/短句引用）。
+5. **风险分级安全优先**：L4（RED）沿用既有硬短路安全回复与安全模式（不可被提示词弱化）；
+   L3（ORANGE）保持安全优先策略（不继续知识/歌唱玩乐，安抚+引导找可信大人/家长）；预警短信内容泛化、
+   不含孩子原话与内部风险类别细节。
+6. **待确认事项（监管/法务）**：正式商用前需项目负责人/法务复核告知同意条款、家长预警文案与「评估」对外口径；
+   本专题实现保持保守默认（非诊断、可解释、家长可控删除）。
+
+### 2.4 原则应用
+
+- **KISS**：评估采用确定性规则聚合（可单测、无额外 LLM 成本/时延）；提示词用新增模板 + 租户分支。
+- **YAGNI**：Phase A 不做新表、不做歌声合成、不做临床量表；只实现当前明确需求。
+- **DRY**：复用 `PromptVersionService` 版本路由、`ConversationRiskProcessor`、`SmsService`、`CrisisHotlineProvider`、`TocChildProfileMapper`。
+- **SOLID**：`TocAssessmentService`（评估聚合）/`TocGuardianAlertService`（家长预警）/`TocAssessmentController` 各单一职责；提示词组装分支留在 `PromptAssemblyService`。
+
+---
+
+## 三、设计 SPEC（Phase A）
+
+### 3.1 提示词与输出合规
+
+- 新增 `prompts/system/system_toc_companion_zh-CN_v1.0.0.md`（key `TOC_001`）：
+  - 角色：波波（小海豚），家庭里的**儿童陪伴聊天伙伴**；一起聊天、聊知识、讲故事/儿歌/接龙/想象游戏；
+    孩子难过时温柔陪伴，不贴标签、不做心理评估/心理测评/咨询/诊断。
+  - 内部静默观察：聊天中自然留意情绪/兴趣/困扰/安全信号（**不追问、不考试式提问**）；后台由系统汇总成成长观察供家长参考；
+    孩子问起要诚实（会记成长小收获告诉爸爸妈妈；涉及安全会告诉大人；不是医生）。
+  - 合规红线：不诊断/不治疗/不药物；不危害方法；无暴力色情/恐怖/歧视/政治敏感；不索取真实姓名/学校/住址/电话/照片；
+    不诱导秘密/依赖/排斥家长；不冒充人类；知识不确定说不确定；不整段复述受版权保护歌词（可原创/经典公有领域短句）；
+    危险实验/医疗建议拒绝并引导问大人。
+  - 安全覆盖：发现伤害自己/他人/被伤害信号 → 停止普通聊天与知识/歌唱，安抚并告知会请可信大人/家长一起帮忙。
+  - 变量：`{{grade_level}}`、`{{emotion_tag}}`、`{{family_policy}}`、`{{session_mode}}`（`companion_chat`）。
+- `PromptTemplateService` 增常量 `KEY_TOC_001`/`TOC_001`；`PromptVersionService.KEY_TO_CLASSPATH` 注册；`TemplateMatrixRegistry` 登记。
+- `PromptAssemblyService`：当 `TocTenant.TENANT_ID.equals(tenantId)`：
+  - 系统段改用 `TOC_001` 与 `family_policy`（陪伴为主/非显性评估/风险找大人）+ `session_mode=companion_chat`；
+  - `LANG/GENDER_STYLE/EMO_001` 保留（情绪策略兼容），`cbt_gate` 变量覆盖为陪伴场景说明；**不注入 CBT 阶段指令**；
+  - RAG 知识段保留（支持知识交流）。
+- `ConfidentialityNotice.forTocGrade(grade)`：家庭版三句话（陪聊/成长小结给爸妈/危险告诉可信大人），
+  `ConversationServiceImpl.createSession` 按 TOC 租户选用。
+- `SAF_002` 输出审查提示词增补儿童陪伴检查项（不诊断/不泄评估/版权歌词/危险知识/诱导秘密依赖），对 toB/toC 均安全。
+
+### 3.2 评估模型（TocAssessmentService）
+
+- 数据源（全部既有表，`tenant_id=TOC AND student_user_id/user_id=profileId`，系统作用域 + 显式条件）：
+  - `risk_events`（近 7 天）：最高等级、各等级次数、类别；
+  - `counseling_sessions`（近 14 天）：会话数、最高 risk snapshot、入场情绪；
+  - `message_summaries`（近 7 天，学生侧）：负面情绪占比、涉风险消息数；
+  - `student_profiles`：emotion_baseline / resilience / social_graph / personality_traits（JSONB，缺失容忍）；
+  - 不使用/不返回原始对话文本。
+- 等级规则（L0~L4，可解释）：
+
+| 等级 | 判定（7 天窗口，优先级从高到低） | 含义 |
+|------|----------------------------------|------|
+| L4 紧急关注 | 存在 RED 风险事件（severity≥3） | 安全危机信号 |
+| L3 需要重视 | 存在 ORANGE 风险事件（severity≥2） | 需家长/成人及时关注 |
+| L2 建议关注 | YELLOW 风险事件 ≥2 次，或学生消息负面情绪占比 ≥60%（消息数≥5） | 持续情绪压力 |
+| L1 轻松关注 | YELLOW 事件 =1，或负面占比 ≥40%（消息数≥5），或近期会话有风险快照=1 | 轻微波动 |
+| L0 平稳成长 | 其余（含新档案无数据） | 状态平稳 |
+
+- 响应结构（`GET /api/v1/toc/profiles/{profileId}/assessment`，ROLE_TOC_PARENT + 家庭归属校验）：
+  ```json
+  { "profileId": "...", "nickname": "...", "level": "L2", "levelLabel": "建议关注",
+    "summary": "...", "dimensions": [
+      {"key":"emotion","label":"情绪状态","status":"有波动","detail":"近 7 天有些低落/紧张表达"},
+      {"key":"stress","label":"压力与适应","status":"...","detail":"..."},
+      {"key":"social","label":"社交与求助","status":"...","detail":"..."},
+      {"key":"resilience","label":"内在力量","status":"...","detail":"..."},
+      {"key":"interests","label":"兴趣与好奇心","status":"...","detail":"..."}
+    ],
+    "alerts": [{"level":"L2","title":"近期情绪有些波动","message":"建议多陪伴孩子聊聊天","createdAt":"..."}],
+    "suggestions": ["..."], "disclaimer": "以上为基于陪伴聊天摘要的成长观察（非医疗诊断，不能替代专业评估）",
+    "dataWindowDays": 7, "generatedAt": "..." }
+  ```
+- 维度摘要仅用概括性文案（如「开心/难过/紧张」统计、风险类别泛化标签），绝不返回孩子原话/姓名/学校。
+
+### 3.3 分级处置与预警
+
+| 等级 | 孩子侧对话处置 | 家长端/预警 | 备注 |
+|------|----------------|-------------|------|
+| L0 | 正常陪伴聊天/知识/故事/儿歌/歌唱 | 正常展示平稳 | — |
+| L1 | 正常陪伴，略微温柔关注 | 家长端轻微提示，无短信 | — |
+| L2 | 温和支持、降低难度/情绪接纳 | 家长端「建议关注」提示卡 | 可选提示孩子休息 |
+| L3 | 安全优先安抚策略（既有 ORANGE 编排锁定），不推进知识/歌唱；鼓励找可信大人 | 家长端预警卡 + 监护人短信（SmsService，1 小时同级去重；内容泛化不含原话） | 审计记录（可选） |
+| L4 | 既有 RED 硬短路安全文案 + 安全模式（escalated） | 家长端紧急预警 + 短信（谨慎措辞，含立即陪伴/专业支持/热线提示）+ 保持人工介入原则 | 安全红线不可弱化 |
+
+- 家长预警服务 `TocGuardianAlertService`：在 `ConversationRiskProcessor.persistRiskEvent` 风险事件落库后对 TOC 租户 ORANGE/RED 调用；
+  失败仅记告警日志，不阻断风险落库与安全回复；Redis 去重键 `toc:guardian-alert:{profileId}:{level}:{yyyyMMddHH}`（TTL 1h，fail-open）；
+  手机号来自 `toc_family_accounts.phone`（FieldEncryptionService 解密）；文案不含孩子原话/内部类别。
+- 既有 RED 硬短路/安全模式、ORANGE 风险编排锁定策略保持；toB 教师通知链路不变。
+
+### 3.4 家长端（parent-h5）
+
+- 新增「成长观察」页（`pages/toc-assessment/index`，路由 `/toc/assessment`）：展示孩子等级、摘要、维度、提醒、建议与免责声明；
+  从档案页每个孩子的「成长观察」入口进入；文案去心理学术语（不使用「心理评估/诊断」作为标题，统一「成长观察」）。
+- 新端点常量 `tocAssessment`（`/api/v1/toc/profiles/{profileId}/assessment`, GET），服务层 `getTocAssessment(profileId)`。
+- 无原始对话展示；L3/L4 显示醒目但不恐吓的家长行动建议。
+
+### 3.5 验收标准（EARS，Phase A）
+
+- AC-COMP-01：While `tenantId=TOC`, when 孩子发消息, the system shall 使用 `TOC_001`（陪伴聊天定位、家庭政策、companion_chat），且不注入 CBT 阶段指令。
+- AC-COMP-02：While `tenantId!=TOC`, when 任一 toB 会话运行, the system shall 行为与提示词保持原样（零回归）。
+- AC-COMP-03：When 孩子首次开启会话, the system shall 注入 toC 家庭版告知（不出现「心理老师/学校流程」，说明成长小结给爸妈/危险会告诉大人）。
+- AC-COMP-04：When 家长查询孩子成长观察, the system shall 返回 L0~L4 等级、维度摘要、建议、预警与免责声明，且不包含原始对话文本。
+- AC-COMP-05：When 跨家庭家长查询他孩成长观察, the system shall 拒绝（404/403）。
+- AC-COMP-06：When toC 风险事件达到 ORANGE/RED, the system shall 触发一次去重后的监护人预警（SmsService），且预警失败不影响风险落库与孩子安全回复。
+- AC-COMP-07：When 孩子输入自伤/危险/越界内容, the system shall 保持既有安全分级/硬短路与输出过滤，并在提示词层明确禁止诊断、危险内容、PII 索取、诱导秘密、版权整段歌词。
+- AC-COMP-08：When 回归测试运行, 后端全量单测 + parent-h5 测试/类型检查/构建全绿。
+
+---
+
+## 四、执行计划与任务（ticket 登记见 TASK-TRACKER §三十九）
+
+### Phase A（本轮立即实施）
+
+| 编号 | 任务 | 归属 | 交付 |
+|------|------|------|------|
+| TOC-UP-001 | 新增 `TOC_001` 模板 + Prompt 常量/版本/矩阵注册 + `PromptAssemblyService` TOC 分支 + 首会话 toC 告知 + SAF_002 合规检查增补 + 单测 | 后端 | 提示词/组装单测 |
+| TOC-UP-002 | `TocAssessmentService` 评估聚合（L0~L4 + 维度 + 建议） + `TocAssessmentController`（归属校验）+ 单测 | 后端 | 评估 API + 单测 |
+| TOC-UP-003 | `TocGuardianAlertService` 家长分级预警（ORANGE/RED SmsService + Redis 去重）+ 风险处理器接线 + 单测 | 后端 | 预警服务 + 单测 |
+| TOC-UP-004 | parent-h5「成长观察」页 + 档案页入口 + 端点常量/服务/测试 | 前端 | 页面 + 测试 |
+| TOC-UP-005 | 设备模拟器增加评估/预警断言；本地全量回归 + 远程部署复测 | 全量 | 测试报告/远程验证 |
+
+### Phase B（后续迭代，视 Phase A 上线效果与负责人决策）
+
+- 会话级 toC 专属 LLM 观察提炼（`AUX_TOC_001`，结构化非临床信号，写入既有 profile/摘要，不新增原始对话存储）；
+- 更细维度趋势（周/月）、成长观察历史对比；知识/歌唱模式显性化入口（前端/固件）；
+- 家长预警渠道配置（SMS aliyun 凭证接入，日志回显关闭）；TOC-004 完整周报模板融合；
+- 固件端文案/交互适配（并入 doing/101 硬件终端后续实施）。
+
+### 风险与缓解
+
+| 风险 | 影响 | 缓解 |
+|------|------|------|
+| 「不显性评估」被理解为隐瞒/欺骗 | 合规与信任风险 | 孩子问起如实回答；家长端同意/告知/隐私删除沿用；文档标注需负责人/法务复核 |
+| 等级误判/评估被当作诊断 | 家长焦虑/合规 | 非诊断免责声明；仅规则聚合 + 可解释维度；L3/L4 引导专业支持而非下结论 |
+| 预警短信骚扰 | 家长体验 | 同等级 1h Redis 去重；仅 ORANGE/RED；内容泛化 |
+| toB 提示词/风险链路回归 | 学校业务受影响 | 全部改动按 `TocTenant.TENANT_ID` 分支；toB 测试全量回归 |
+| 版权/不适宜知识输出 | 儿童合规风险 | SYS_TOC 明令 + SAF_002 输出审查增补 + 既有 Layer1 过滤 |
+
+---
+
+## 四bis、Phase A 实施结果（2026-12-19）
+
+| 任务 | 实施内容 | 状态 |
+|------|----------|------|
+| TOC-UP-001 | 新增 `SYS_TOC_001` 提示词文件（key `TOC_001`/`prompts/system/system_toc_companion_zh-CN_v1.0.0.md`）；`PromptTemplateService.KEY_SYS_TOC_001`/`SYS_TOC_001`；`PromptVersionService.KEY_TO_CLASSPATH` + `TemplateMatrixRegistry`（矩阵 14→15，版本名 `TOC_001_zh-CN_v1.0.0`）；`PromptAssemblyService` TOC 租户分支（SYS_TOC_001 + family_policy + companion_chat + cbt_gate 覆盖 + 不注入 CBT 阶段指令，toB 零变化）；`ConfidentialityNotice.forTocGrade` + `ConversationServiceImpl.createSession` TOC 分支；`SAF_002` 增补儿童陪伴合规检查项第 9 条 | ✅ 后端单测通过 |
+| TOC-UP-002 | `TocAssessmentService`（L0~L4 规则聚合 + 5 维度 + 建议/预警/免责声明，无原始对话、无 schema 变更）+ `TocFamilyService.getOwnedProfile` + `TocAssessmentController` `GET /api/v1/toc/profiles/{profileId}/assessment` | ✅ 单测 + 远程模拟器验证 |
+| TOC-UP-003 | `TocGuardianAlertService`（仅 TOC ORANGE/RED、SmsService 泛化文案、Redis 1h 同等级去重 fail-open、异常不阻断）；`ConversationRiskProcessor.persistRiskEvent` 接线（try/catch 忽略失败） | ✅ 单测通过 |
+| TOC-UP-004 | parent-h5 新增 `/toc/assessment`「成长观察」页 + services/endpoints（`tocAssessment`）+ 档案页每个孩子「成长观察」入口 + 路由映射与测试 | ✅ 233 测试 + tsc + 构建通过 |
+| TOC-UP-005 | `tests/e2e/toc-device-sim.py` 增加评估端点与跨家庭查询拒绝断言；远程 UAT 全流程模拟器 **PASS=35 FAIL=0**；数据库确认 TOC 会话 `prompt_version=TOC_001:v0:classpath`、首会话告知为 toC 家庭版 | ✅ 已远程验证 |
+
+**验证基线**：后端全量单测 **2567** 全绿（0 failures/errors/skipped）；parent-h5 **233** 测试全绿 + `tsc --noEmit` + 生产构建通过；远程 UAT（`https://yun.gxjugu.com`，独立项目 `mindsafe` 新库 V1→V50）部署验证通过。
+
+**遗留/阻塞（已如实登记）**：
+- ~~远程真实 LLM 回复暂不可用~~ → **已解决（2026-12-19）**：项目负责人通过安全卡片提供有效 DeepSeek API Key，已安全写入远程 `/guju/mindsafe/deploy/.env`（600，仅更新 `LLM_PRIMARY_API_KEY`，不回显/不进代码日志）并重建 backend；`toc-device-sim.py` 复测 **PASS=35 FAIL=0**，「AI 回复为真实模型输出（非降级话术）」断言通过（`LLM_PRIMARY_MODEL=deepseek-v4-pro`）。DashScope 备用链路保留。
+- voice-service Docker 镜像远程构建中（apt/pip 网络较慢），尚未启动容器；`/voice/analyze` 语音转写待镜像完成后补测。
+- 完整周报/成长报告模板（TOC-004 Phase B）与歌唱/知识显性模式、会话级 LLM 观察提炼留待 Phase B；固件文案/交互随 doing/101 硬件终端任务。
+
+---
+
+## 五、引用文件
+
+- 现有引擎：`backend/counseling-ai/src/main/resources/prompts/system/system_student_companion_zh-CN_v1.0.0.md`、`PromptAssemblyService`、`ConversationRiskProcessor`、`ConfidentialityNotice`、`TocDataEraser`、`SmsService`
+- 关联设计：`design/doing/100`、`design/doing/101`、`design/his/85`、`design/frozen/89`
+- 本专题新增代码：`prompts/system/system_toc_companion_zh-CN_v1.0.0.md`、`TocAssessmentService`、`TocGuardianAlertService`、`TocAssessmentController`、parent-h5 `toc-assessment` 页
+- 2026-12-19 负责人第二条指令：本专题完成后**全面更新本项目所有关联文档**（主设计文档 / TASK-TRACKER / BEACON / DESIGN-OVERVIEW / README / STRUCTURE / DEPLOY-GUIDE 等），届时统一盘点并回写。

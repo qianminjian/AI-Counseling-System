@@ -22,7 +22,7 @@
 
 ---
 
-> 创建：2026-07-23 | 更新：2026-08-09
+> 创建：2026-07-23 | 更新：2026-12-15
 > **doing/95 深度审计问题清单合并归档（DOC-121，2026-08-12）**：3 路独立 agent 审计 + P0 交叉复验——OPS-001/002（voice 双 P0）、BACK-001（教师端 classScope 越权面 5 入口治理）、BACK-002（短信警示）、FE-001（DEMO2026 移除）等 P0×5 + P1×6 + P2×13 + P3×8 全闭环（含 code-review H-1/M-1/L-1）；全量回归后端 2190 + 前端 1385（942+214+192+37）+ Python 50 + shell 15/15 全绿；最终态并入 03/04/05/06/09/11/12/15；文件归档 his/95；doing 区清空。
 > 创建：2026-07-23 | 更新：2026-08-12
 > **板块05 剩余P1+高价值P2清扫批次执行登记（F7，2026-08-12）**：P1-4 随访调度登记挂账（裁决5 落定：checkFollowupDue/getDueFollowups/shouldReferToCase/shouldTerminateRetest/CaseSummary 5 方法保留不动，产品确认上线时再接，本期不接线）/**P1-5 AdminService 导入半成品闭环**（ImportResult 增 initPasswords 第4组件分发随机6位初始密码 + parseCsvLine 引号感知解析 RFC4180 基础（项目无 CSV 库依赖，自写单行解析）+ classCode 必填/超长预校验；AdminController 透传 initPasswords；AdminServiceTest 8 用例 + AdminControllerTest 同步）/ **P2 清扫 10 项**：①板块01 OpsController.requireConfirm 自递归死代码删除（grep 全仓零消费）②板块05 P2-1 maskPhone 三处重复收敛 counseling-common PhoneMasker（前3后4，PiiDesensitizer.maskPhone 私有且后2规则不可复用故新建单源）③P2-2 AliyunSmsService HttpClient 设 requestTimeout 10s（connect+read 双超时）④P2-3 PhoneVerificationService 先发短信成功再写 Redis（发送失败不占冷却键，验证码语义与冷却时长不变）⑤P2-4 TeacherNote 解密 5 处收敛 TeacherNoteStore.decryptContent 读单点（S-006 readDecryptedMessages 模式，加密侧不变）⑥P2-5 DataAnalyticsService 风险频率统计统一 detectedAt 口径（4 处 createdAt→detectedAt）⑦P2-7 OpsInsightsService channelStats 改 DB GROUP BY 下推（tenant_template.notifications）+ DurationBetween 重命名 durationBetween⑧板块04 P2-1 PromptVersionService.invalidateCache 注释改述诚实描述 keys 实现（prompt:* 键规模有限，阻塞风险可接受，低风险方案）⑨板块04 P2-4 RiskMetricsJob.countOverdue SQL 下推 SLA 四档 OR 条件（selectCount，首条 eq+lt 直连避空 or() 非法 SQL）⑩板块06 P2-1 RiskEvent.fromDetection/CounselingSession.create 魔法值改引既有常量/补常量 + P2-2 EmotionDiaryMapper upsertCheckin 租户一致性纵深防线测试（断言 tenant_id 与上下文一致）；**backlog 登记**：其余 P2 项（含 ConversationServiceImpl 依赖 21 重构候选、AdminConsole P1/P3 等）未实施，留后续批次清理；本批次未动 design/doing 报告、未做 git 写操作
@@ -30,6 +30,10 @@
 > **doing/98 合并归档（DOC-123，2026-08-13）**：39 项全部闭环（补实施 F-09 admin-web 12 端点显式 VO + F-10 错误模型统一 shared ApiError + D-09 仓库级 .githooks/commit-msg 可选强制；B-05 加密=评估闭环待商业化前启用、B-10 量表=冻结区记录、F-15/F-18=登记型、B-04=裁决提级登记、B-03 固件侧=frozen/73）——最终态并入 04 §9.3（告警语义 D-01/D-10）/ 05 §8.6.1（消费面双向扫描）/ 06 §5.2.1（dashscope 探测）/ 08（声纹 enroll 语义）/ 09 §10.5~10.6（SOS 裁决）/ 10 §2.10·§8.1（PROF-024/TMATCH-002 回退）；文件归档 his/98；doing 区清空；全量回归后端 mvn verify + Python 108/56 + 前端 958/220/219/49 + shell 15 套件全绿（admin-web 49 测试首次全量纳入）。
 > **今日变更深度审计登记（DOC-126，2026-08-14）**：improve-codebase-architecture 深度审计 2026-08-14 全部 126 提交（BFS 工具链 + 三项遗留闭环等）——8 候选（Strong×2：99-1 BFS 进程级全量重放模型 / 99-5 DeviceSecurityService 双装配缝；Worth×3：99-2 BFS cli 接口面 / 99-6 设备端点签名样板 / 99-7 加密字段注册表；Speculative×3：99-3 EmotionSelect 预加载删除 vs BEACON #25 红线一致性 / 99-4 useSseStream 超时命名 / 99-8 恒等透传 seam）全部待议决；候选清单落 design/doing/99_今日变更深度审计_20260814.md；Top：99-1 优先（34 分钟 7 连修实证）
 > **doing/99 今日变更深度审计合并归档（DOC-127，2026-08-29）**：8 候选全部议决闭环——99-1/99-2 BFS 引擎/CLI 适配解耦（399e04eb：bfs-engine+cli-adapter 分文件 + 150 行单测 + JSON 通道分离 + 超时双检测）+ 99-3 BEACON #25 冲突闭环（27726422 误删裁决，e02c7e7b 恢复情绪页预加载）+ 99-4 SSE 超时 CONNECT/IDLE 语义拆分（5c18bba1，行为零变化）+ 99-5/6/7 装配缝收敛/@DeviceSignature 声明式/EncryptedFieldRegistry 单一事实源（c1e332e9，含 check-commit 构造器纪律钩子，后端 582 用例全绿）+ 99-8 裁决不实施（2026-08-29 项目负责人：99-7 注册表已覆盖加密感知需求，恒等透传保持配置驱动接口契约）；最终态并入 03 §ARCH-005（SSE 超时语义拆分）/ 06 §3.5（加密字段单一事实源 + 99-8 裁决）/ 15 §二（BFS 遍历引擎）/ BEACON #25 附注（误删-恢复溯源）；文件归档 his/99；doing 区清空。
+> **生产环境下线状态同步 + 规则导航适配器登记（DOC-128，2026-12-15）**：① 回灌 2026-12-01 生产环境下线台账（design/04 §5.4 / DEPLOY-GUIDE Step 6：2026-11-03/04 主动清理 `/guju/mindsafe`、容器与模型卷，nginx mindsafe 站点停用；`DEPLOY_SSH_KEY` 已从 GitHub Secrets 删除并撤销服务器授权公钥；仍待处理：GitHub Secrets `TEACHER_PASS` 生产口令待删及其他 CD 标识项、服务器残留数据卷/镜像/nginx 配置备份需 root）到 BEACON 当前状态、README 当前状态与文档计数（14 份主文档 / 20 份 frozen）、STRUCTURE 目录与计数、M4 里程碑状态说明（原冻结跟踪不变）；② 新增项目根 `CLAUDE.md`（Claude Code / T3 Code 规则导航适配器：@ 导入 core-identity/core-red-lines + 按需规则映射表，纯导航不复制规则正文；`.qoder/rules/` 与 `AGENTS.md` 同步区未改）；③ `.githooks/commit-msg` 补可执行位并设置 `core.hooksPath=.githooks`；不改任何设计决策、不改变更任务状态。
+> **终端对话版本设计草案登记（DOC-129，2026-12-15；同日修订：范围纠正为 toC 家庭版）**：doing/100《终端对话版本 · ESP32-S3 硬件接入方案与 SPEC》生成（硬件 LCKFB-SZPI-ESP32-S3-VA / 立创·实战派 ESP32-S3）——初稿误按 toB 校园终端设计，经项目负责人 2026-12-15 纠正后整体重写为 **toC 家庭版**（波波小伙伴；不做 toB 租户绑定/教师端/设备声纹任务/服务端声纹提取）；基于代码实态盘点 toC 对话缺口 G-1~G-10（G-1 无 toC 对话数据归属模型 / G-2 孩子档案非 users 无身份 / G-3 设备→孩子会话令牌缺失 / G-4 toC 监护人同意缺失 / G-5 设备凭证过期无法自愈 / G-6 隐私删除未覆盖对话数据 / G-7 音色偏好值不在 VALID_PERSONAS / G-8 风险家长推送归 TOC-005 冻结 / G-9 toC 绑定验证码页面丢弃前端不可用 / G-10 声纹按租户 1:N 不适用 toC）；推荐 P0 方案：设备 REST+SSE 复用现有对话/安全引擎 + **虚拟平台租户 TOC + 孩子影子用户（profileId=userId，tenant_id=TOC）**（V50 仅向 public.tenants 插入 TOC 保留租户种子，**待项目负责人审批，红线 #3**）+ 新端点 `POST /api/v1/device/dialogue/session`（设备 token 换孩子 2h accessToken）+ `POST /api/v1/device/report/renew`（HMAC 续期）+ `config/pull` 扩展 children/defaultProfileId + 监护人同意留痕 + `TocDataEraser` 隐私删除扩展 + parent-h5 绑定码/音色修复 + 自研 ESP-IDF 固件（先刷官方 xiaozhi `lichuang-dev` 验证硬件）；待拍板 D-01~D-08 见 doing/100 §九；tickets TD-001~TD-010 登记于 §三十七；**2026-12-15 项目负责人「按推荐执行」已拍板全部 D-01~D-08，Phase 1b 服务端 + parent-h5 + 固件 P0 工程已落地（TD-003~007 ✅ / TD-008 🟡 待编译 / TD-009 部分 / TD-002·010 待实施）**。
+> **doing/101 硬件终端后续待办登记（DOC-130，2026-12-19）**：项目负责人指示将硬件终端开发（ESP32-S3，`firmware/esp32-terminal/`）作为后续待办持久化到 `design/doing/101_硬件终端_ESP32-S3_后续实施待办与执行手册.md`（HW-001~013 + 执行手册，见 §三十八）；本次主线为服务端 toC 全流程完善 + 远程服务器部署测试（不在本机部署测试环境）；后续提醒项目负责人启动。
+> **doing/102 toC 儿童陪伴聊天助手升级方案登记（DOC-131，2026-12-19）**：`design/doing/102_toC儿童陪伴聊天助手_升级方案与SPEC.md` 生成——toC 从心理陪伴助手升级为儿童陪伴聊天助手（聊天/知识交流/故事儿歌；不显性心理评估；聊天中自然收集 → 成长观察评估 L0~L4 → 分级处置与预警；儿童输出合规）；Phase A 已实施并远程 UAT 验证（`TOC_001` 陪伴提示词、`TocAssessmentService`/评估 API、`TocGuardianAlertService`、parent-h5 成长观察页）；tickets 见 §三十九；toB 零回归。
 > **三项遗留待办实施完成登记（DOC-125，2026-08-14）**：① **B-04 设备上报 HMAC 签名（P1）后端侧完成**——DeviceSecurityService.verifyRequestSignature（HMAC-SHA256(body|ts|nonce) + ±5min 时间戳窗口 + 常量时间比对）+ reportOnline 下发 deviceSecret（固件签名密钥）+ 渐进式开关 MINDSAFE_DEVICE_SIGNATURE_MODE（OFF 默认/LOG 暴露未签名设备/ENFORCE 强制）+ heartbeat/status/voiceprint 三端点接线；40 用例全绿；固件侧 NST-HW-02 二期对接后置 ENFORCE 闭环（frozen/73 §九 同步）；② **B-05 生产加密启用就绪（P1 合规）**——V49 加密列容量迁移（toc_family_accounts.phone→96 / teacher_notes.content→TEXT，含 rollback）+ EncryptionBackfillRunner 启动自动回填存量明文（幂等四字段：message_summaries.content_summary / counseling_sessions.session_summary / teacher_notes.content / toc_family_accounts.phone，5 用例）+ scripts/gen-encryption-key.sh 密钥生成脚本 + .env.example/compose 透传；生产启用动作仍归 frozen/60 COMP-008 商业化门禁（置 true+配密钥重启即自动回填）；③ **DB-ROLLBACK-01（P2）闭环**——V39~V48 共 10 个迁移 down 脚本补齐（rollback/ 22 个）+ V49 自带 rollback，db-rollback-drill.sh check 配对 ✓，04 §5.5 违约记录改闭环；验证：后端全量回归 BUILD SUCCESS（service + api 全绿）
 > **全文档代码一致性台账对齐登记（DOC-124，2026-08-13）**：3 路独立只读 agent 盘点 14 份主文档 + 本表 + 测试报告资产 vs 代码实态——54 项失实（A 级 27/B 级 26/C 级 11）全部回灌（详见 BEACON 2026-08-13 行）；**新增待办**：① **DB-ROLLBACK-01（P2）**：V39~V48 共 10 个迁移无 down 脚本，违约 04 §5.5 E-4「V34+ 新迁移必须带 down 脚本」承诺——补写 rollback/ 脚本 + 演练记录（回滚现由 restore.sh 备份恢复兜 底）；② **UI-TEST-009/010**：模板示例 ticket 未排期（A 系列已随 UI-TEST-015 落地，标记不再单独执行）；③ **UI-TEST-011~017**：报告已产出补登记（见 §二十九）；④  本机 target 目录 jacoco 陈旧残留报告（11.0%）勿作引用，覆盖率以 CI 报告为准。
 
@@ -204,7 +208,7 @@
 | **M1：核心对话+风险识别** | 最小闭环验证 | 2026-09-23 | 2026-07-23 | ✅ 完成（Phase 1-10） |
 | **M2：功能体验完善** | 放松训练+教师后台+家长端 | 2026-11-23 | 2026-07-23 | ✅ 完成（Phase 11-15） |
 | **M3：商业化版本** | 企微/大屏/导出/成就/部署 | 2027-01-23 | 2026-07-23 | ✅ 完成（Phase 16-20） |
-| **M4：部署上线** | 云资源采购 + 生产部署 + 真实用户试用 | 待定 | - | 🔒 冻结跟踪（2026-08-05，依赖 frozen/60/61 解冻后启动） |
+| **M4：部署上线** | 云资源采购 + 生产部署 + 真实用户试用 | 待定 | - | 🔒 冻结跟踪（2026-08-05，依赖 frozen/60/61 解冻后启动）；2026-11-03/04 生产环境已主动下线清理（2026-12-01 核实，见 design/04 §5.4 / DEPLOY-GUIDE Step 6） |
 
 ---
 
@@ -1189,3 +1193,65 @@ _本表由 Agent 维护，每次任务变更时更新。_
 
 - 审计/专题文档未全闭环一律不得写入 `design/his/`；必须先落 `design/doing/`，闭环后经项目负责人确认合并再归档
 - 审计遗留问题（裁决/backlog/待核）必须在 TASK-TRACKER 有登记，禁止散落无跟踪
+
+---
+
+## 三十七、终端对话版本 · ESP32-S3 终端接入 ticket（2026-12-15，doing/100 登记；toC 家庭版）
+
+> 登记说明：设计单一事实源 `design/doing/100_终端对话版本_ESP32-S3硬件接入方案与SPEC.md`（AC-TD-01~12 定义处，DRY）；本表仅跟踪执行状态。**D-01~D-08 待项目负责人拍板后启动实施**（见 doing/100 §九）。原 toB 设计（bound_tenant_id / 声纹识别/录入 / voice-service embedding）已随范围纠正撤出，不再实施。
+
+| Ticket | 任务 | 归属 | 状态 |
+|--------|------|------|------|
+| TD-001 | 设计拍板 D-01~D-08（仅 toC 范围/协议/虚拟 TOC 租户模型/同意口径/孩子身份方式/V50 审批/固件仓与触发方式/TOC-004·005 是否解冻） | 项目负责人 | ✅ 已拍板（2026-12-15「按推荐执行」：D-01 仅 toC / D-02 REST+SSE / D-03 虚拟 TOC 租户+影子用户 / D-04 自动留痕同意 / D-05 屏幕选孩子无声纹 / D-06 批准 V50 / D-07 本仓+按键说话 / D-08 保持冻结） |
+| TD-002 | Phase 0 硬件点亮：刷官方 xiaozhi 固件（lichuang-dev）验证屏/触/麦/喇叭/WiFi + 安装 ESP-IDF 5.4 | 项目负责人 | ⏸️ 后续实施（2026-12-19 项目负责人指示硬件终端部分暂缓，转入 doing/101 HW-010；需硬件 + 本机安装 ESP-IDF，红线 #5） |
+| TD-003 | V50 迁移：`public.tenants` 插入保留租户 TOC（固定 UUID/active）+ rollback；验证 `EntitlementFilter` 判 STANDARD（含 voice_input） | 后端 | ✅ 已实施并远程验证（V50__toc_platform_tenant.sql + rollback + TocTenant 常量；2026-12-19 远程 UAT 空库 Flyway V1→V50 成功，`public.tenants` 含 `TOC/active`；TOC 孩子会话/对话/权益链路模拟器验证通过） |
+| TD-004 | `TocChildIdentityService`：孩子档案 create/update/delete 同步影子 users（user_id=profileId, tenant=TOC, 昵称/性别/年龄→年级）+ 监护人同意记录（consent_records, guardian_consent）+ 存量 ensure 幂等 | 后端 | ✅ 已实施（TocChildIdentityService + TocFamilyService 联动 + 单测 TocChildIdentityServiceTest） |
+| TD-005 | `TocDataEraser` 隐私删除扩展：删除档案/隐私控制删除全部数据时清除 toC 对话数据（会话/摘要/风险/画像/记忆/同意/影子用户）+ 单测/集成测试 | 后端 | ✅ 已实施 + 远程模拟器验证（TocDataEraser + TocFamilyService/TocPrivacyService 调用 + TocDataEraserTest/TocPrivacyServiceTest；2026-12-19 远程隐私删除后账号 DISABLED/档案擦除/设备解绑/孩子会话被拒/config pull 不再下发 children 验证通过） |
+| TD-006 | `POST /api/v1/device/dialogue/session`（设备 token→FAMILY 绑定→孩子归属校验→2h accessToken）+ `POST /api/v1/device/report/renew`（HMAC 续期）+ `config/pull` 扩展 children/defaultProfileId | 后端 | ✅ 已实施 + 远程验证（DeviceDialogueController/DeviceDialogueService + DeviceService.pullConfig/renewCredentials + RouteCatalog/限流 + 单测；2026-12-19 远程模拟器验证 session/config pull/HMAC renew 轮换/旧 token 失效/跨家庭拒绝均通过；另修复 `JwtTokenProvider` tenantId=null NPE） |
+| TD-007 | 既有 toC 缺口修复：parent-h5 绑定验证码展示/带入（G-9）+ 音色选项对齐 VALID_PERSONAS（G-7）+ 前端测试更新 | 前端 | ✅ 已实施（toc-devices 音色选项/默认值；device/index.tsx 展示并带入验证码；parent-h5 219 测试全绿 + tsc 通过）。**2026-12-19 全流程补强**：toc-devices「绑定新设备」手动输入 11 位设备码（Luhn mod-32 校验）+ 去占位 `SCAN`；device 页 toC 模式跳过配网直达绑定并改走 `createTocBindCode`（原误用校园 `createBindCode`）+ 完成步骤修正；toc-profiles 增加性别字段与「终端设备/隐私控制」导航；verify 页增加波波小伙伴家庭版入口；toC 401 刷新走 refreshToken 且失败跳 `/parent/toc/login`；toc-privacy 删除后清理会话；parent-h5 测试 233 全绿 + tsc + 生产构建通过（含 doing/102 成长观察页） |
+| TD-008 | 固件 MVP（`firmware/esp32-terminal/`）：板级初始化/配网/device link/孩子选择/session/录音 WAV/analyze/chat SSE/TTS MP3 播放/LVGL 状态页 | 固件 | ⏸️ 后续实施（2026-12-19 转入 doing/101 HW-001~013）；原状态：🟡 代码已生成并**复用官方例程 BSP**（`esp32_s3_szp.c/.h` ← 12-speech_recognition、`format_wav.h` ← 04-audio_es7210、官方 `esp-audio-player` 播放配置；依赖版本对齐 LVGL 8.3/esp_lvgl_port 1.4/esp_codec_dev 1.3；`THIRD_PARTY_NOTICES.md` 登记；**2026-12-19 官方网盘 IDF5.4/5.1 例程包逐文件比对一致**：BSP/format_wav.h 去 CRLF 后 SHA-256 相同、依赖版本与官方 dependencies.lock 一致、官方包未附 BSP LICENSE 已登记）；**未编译验证**——本机无 idf.py/硬件，需按 README 首次构建校对 |
+| TD-009 | 联调与测试：设备模拟脚本 + 真机 E2E-01~13 + toB 零回归 + 测试报告 | 全量 | 🟡 部分完成（后端全量单测 **2567** 全绿、parent-h5 **233** + tsc + 构建全绿；**2026-12-19 `tests/e2e/toc-device-sim.py` 在远程 UAT（https://yun.gxjugu.com）PASS=35 FAIL=0**（注册/refresh/档案/设备上线/绑定/偏好/跨家庭隔离/dialogue session/SSE/TTS/成长观察评估/续期/隐私删除）；真实 DeepSeek 回复已于 2026-12-19 安全更新 Key 后复测通过（PASS=35）；voice-service 待补测；真机 E2E-01~13 随 doing/101 暂缓） |
+| TD-010 | 发布（试点）：服务端发布（V50+后端+parent-h5）+ 固件版本冻结/刷机 + 家庭现场 SOP | 全量 | 🟡 远程 UAT 已部署（2026-12-19：远程服务器 `/guju/mindsafe` 独立项目 `mindsafe` 新库 V1→V50、backend/tts/parent-h5 上线、nginx 仅恢复 `/api/`+`/parent/` 片段；模拟器 35/35；详见 `reports/toc-full-flow-2026-12-19.md`）；真实 DeepSeek 对话已于 2026-12-19 复测通过（PASS=35）；未完成：voice-service 镜像完成后启动/补测、生产数据未恢复（生产仍下线）、固件发布随 doing/101 暂缓 |
+
+> 执行顺序：TD-001 → TD-002（可与 TD-003~007 并行）→ TD-003/004/005/006/007 → TD-008 → TD-009 → TD-010。TOC-004 成长报告 / TOC-005 家长风险推送保持冻结（D-08）。
+> **2026-12-19 调整**：项目负责人指示硬件终端部分作为后续待办暂缓实施 → 设计/手册落入 `design/doing/101_硬件终端_ESP32-S3_后续实施待办与执行手册.md`（DOC-130），tickets 登记见 §三十八；本次主线为**服务端 toC 全流程开发完善 + 远程服务器部署测试**（不在本机部署测试环境）。
+> **2026-12-19 服务端 toC 全流程完善批次 1（已实施）**：后端——`TocAuthService` 接入统一 SmsService（SMS_PROVIDER=logging 时 prod 亦回显验证码，对齐 TOC-GATE-001；aliyun 不回显；短信号失败不占冷却键）+ 手机号解密/脱敏收敛（TocAuthController/Provider/TocPrivacyService）+ `TocAuthProvider` 签发 refreshToken（401 自动刷新闭环）；`TocChildIdentityService` 改用 `UserMapper.updateTocShadowProfile` 显式 SET 支持性别置空（原 updateById NOT_NULL 跳过）；`TocDeviceService` 新增 requireFamilyDevice + bind profileId 归属校验；`TocPreferenceController` 读写前校验家庭设备归属（防跨家庭偏好投毒）；CORS 放行 X-Confirm/X-Device-Token；后端全量单测 2551 全绿。设备模拟器 `tests/e2e/toc-device-sim.py` 新增（含跨家庭隔离断言）。
+
+---
+
+## 三十八、硬件终端 · ESP32-S3 后续实施待办 ticket（2026-12-19，doing/101 登记；⏸️ 暂缓）
+
+> 登记说明：设计/执行手册单一事实源 `design/doing/101_硬件终端_ESP32-S3_后续实施待办与执行手册.md`（DOC-130）；验收 AC-TD-01~12 / E2E-01~13 定义沿用 doing/100。**提醒义务**：服务端 toC 全流程开发完成并远程部署测试后，项目负责人需被提醒启动本批待办（启动前确认 ESP-IDF 安装授权，红线 #5）。
+
+| Ticket | 任务 | 优先级 | 状态 |
+|--------|------|--------|------|
+| HW-001 | SSE 流式分句 TTS 队列（token 回调抽句→队列→播放任务） | P0 | ⬜ 待实施（doing/101 §2） |
+| HW-002 | 分句标点修复（全角 `！？；`、误切 `、`、≥6 字合并短句） | P0 | ⬜ 待实施 |
+| HW-003 | `usage_limit` 休息态禁用录音输入（AC-TD-09） | P0 | ⬜ 待实施 |
+| HW-004 | 中文字体（LVGL 子集）+ 中文 UI 文案 | P0 | ⬜ 待实施（试点前必须） |
+| HW-005 | 未绑定页显示 deviceCode + 绑定入口联动 | P0 | ⬜ 待实施 |
+| HW-006 | SSE 事件补全（usage_warning/error/risk hug 音量/TTS 重试） | P1 | ⬜ 待实施 |
+| HW-007 | 通信健壮性（config pull 401 renew、心跳失败、SSE 读退出） | P1 | ⬜ 待实施 |
+| HW-008 | 录音格式/通道真机验证（`raw[3*i]` / 位宽） | 真机 | ⬜ 待实施 |
+| HW-009 | 播放链路真机验证（tts.mp3/PA/采样率切回） | 真机 | ⬜ 待实施 |
+| HW-010 | 安装 ESP-IDF 5.4（红线 #5 授权） | 阻塞 | ⬜ 待实施 |
+| HW-011 | 首次编译 / menuconfig / deviceCode 生成（DeviceCodeUtil） | 阻塞 | ⬜ 待实施 |
+| HW-012 | 烧录 + 真机 E2E-01~13（依赖服务端远程环境） | 联调 | ⬜ 待实施 |
+| HW-013 | 固件冻结 / merged-binary / 刷机 SOP | 发布 | ⬜ 待实施 |
+
+> 执行顺序：HW-010（授权安装）→ HW-001~007 → HW-011 → HW-008/009 真机验证 → HW-012（联调 E2E）→ HW-013（发布）。详见 doing/101 §3 执行手册。
+
+---
+
+## 三十九、toC 儿童陪伴聊天助手升级 ticket（2026-12-19，doing/102 登记；DOC-131）
+
+> 登记说明：设计/SPEC 单一事实源 `design/doing/102_toC儿童陪伴聊天助手_升级方案与SPEC.md`（AC-COMP-01~08 定义处，DRY）；本表仅跟踪执行状态。**项目负责人 2026-12-19 指令**：toC 从心理陪伴助手升级为儿童陪伴聊天助手（不显性心理评估，聊天中自然收集信息转化为心理评估结果，不同等级不同处置/预警，儿童输出合规）；toB 保持不变（仅 `tenantId=TOC` 分支）。原 D-08 对 TOC-004/005 的冻结口径在 toC 评估/预警范围内由本专题承接（本专题仅摘要级、非医疗诊断；full 周报/推送渠道扩展归 Phase B 与负责人决策）。
+
+| Ticket | 任务 | 归属 | 状态 |
+|--------|------|------|------|
+| TOC-UP-001 | `TOC_001` 儿童陪伴提示词模板 + PromptVersion/TemplateMatrix 注册（矩阵 14→15）+ `PromptAssemblyService` TOC 分支（不注入 CBT、cbt_gate 覆盖）+ `ConfidentialityNotice.forTocGrade` + `SAF_002` 儿童陪伴合规项 + 单测 | 后端 | ✅ 已实施（2026-12-19；PromptAssemblyServiceTest TOC 分支；toB 零回归） |
+| TOC-UP-002 | `TocAssessmentService` 成长观察评估（L0~L4 规则聚合 + 5 维度 + 建议/预警/免责声明；无原始对话、无 schema 变更）+ `TocAssessmentController` `GET /api/v1/toc/profiles/{profileId}/assessment` + 归属校验 + 单测 | 后端 | ✅ 已实施（2026-12-19；TocAssessmentServiceTest/TocAssessmentControllerTest；远程模拟器验证） |
+| TOC-UP-003 | `TocGuardianAlertService`（仅 TOC ORANGE/RED、SmsService 泛化文案、Redis 1h 去重、fail-open 不阻断）+ `ConversationRiskProcessor.persistRiskEvent` 接线 + 单测 | 后端 | ✅ 已实施（2026-12-19；TocGuardianAlertServiceTest/ConversationRiskProcessorTest；生产真实风险触发待人工验证） |
+| TOC-UP-004 | parent-h5「成长观察」页（`/toc/assessment`）+ 档案页入口 + 端点常量/服务 + 测试 | 前端 | ✅ 已实施（2026-12-19；TocAssessmentPage 测试；parent-h5 233 全绿 + tsc + build） |
+| TOC-UP-005 | `tests/e2e/toc-device-sim.py` 增加评估/跨家庭断言 + 本地全量回归 + 远程 UAT 部署复测 | 全量 | ✅ 已完成（2026-12-19；远程 https://yun.gxjugu.com PASS=35 FAIL=0；有效 DeepSeek Key 已安全写入远程 `.env` 并复测真实模型回复通过） |
+| TOC-UP-006 | Phase B：会话级 toC LLM 观察提炼（非临床信号）、周/月成长报告完整模板、知识/歌唱显性模式、家长预警渠道完善（aliyun 专用短信模板）、固件文案适配（并入 doing/101） | 全量 | ⬜ 待排期（视 Phase A 运行效果与负责人决策） |
