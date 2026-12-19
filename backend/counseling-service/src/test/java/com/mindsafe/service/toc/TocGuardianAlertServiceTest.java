@@ -92,7 +92,8 @@ class TocGuardianAlertServiceTest {
         assertThat(msg.getValue()).doesNotContain("bull"); // 不含内部类别
         ArgumentCaptor<String> key = ArgumentCaptor.forClass(String.class);
         verify(valueOps).setIfAbsent(key.capture(), eq("1"), eq(Duration.ofHours(1)));
-        assertThat(key.getValue()).startsWith("toc:guardian-alert:" + profileId + ":2:");
+        assertThat(key.getValue()).isEqualTo("toc:guardian-alert:" + profileId + ":2");
+        verify(redisTemplate, never()).delete(anyString());
     }
 
     @Test
@@ -117,7 +118,7 @@ class TocGuardianAlertServiceTest {
     }
 
     @Test
-    @DisplayName("RED → 紧急预警文案含「立即重视」+ 热线；短信失败不抛出")
+    @DisplayName("RED → 紧急预警文案含「立即重视」+ 热线；短信失败不抛出且释放去重键供重试")
     void redAlertAndSmsFailureNoThrow() {
         when(smsService.sendGuardianAlert(anyString(), anyString(), anyString())).thenReturn(false);
 
@@ -126,5 +127,29 @@ class TocGuardianAlertServiceTest {
         ArgumentCaptor<String> msg = ArgumentCaptor.forClass(String.class);
         verify(smsService).sendGuardianAlert(eq("13800138000"), eq("紧急关注"), msg.capture());
         assertThat(msg.getValue()).contains("立即重视").contains("400-161-9995");
+        // 发布就绪加固：发送失败释放去重键，后续事件可重试（避免 1h 静默丢预警）
+        verify(redisTemplate).delete("toc:guardian-alert:" + profileId + ":3");
+    }
+
+    @Test
+    @DisplayName("发布就绪加固：发送异常时释放去重键且不抛出")
+    void smsExceptionReleasesDedupAndNoThrow() {
+        when(smsService.sendGuardianAlert(anyString(), anyString(), anyString()))
+                .thenThrow(new RuntimeException("sms gateway down"));
+
+        service.notifyRisk(TocTenant.TENANT_ID, profileId, RiskLevel.ORANGE, "thinking");
+
+        verify(redisTemplate).delete("toc:guardian-alert:" + profileId + ":2");
+    }
+
+    @Test
+    @DisplayName("发布就绪加固：档案/账号缺失时释放去重键")
+    void missingProfileReleasesDedup() {
+        when(childProfileMapper.selectById(profileId)).thenReturn(null);
+
+        service.notifyRisk(TocTenant.TENANT_ID, profileId, RiskLevel.ORANGE, "thinking");
+
+        verify(smsService, never()).sendGuardianAlert(anyString(), anyString(), anyString());
+        verify(redisTemplate).delete("toc:guardian-alert:" + profileId + ":2");
     }
 }

@@ -3,6 +3,7 @@ package com.mindsafe.service.safety;
 import com.mindsafe.ai.memory.ChatMemoryAppender;
 import com.mindsafe.ai.safety.OutputSafetyReporter;
 import com.mindsafe.common.enums.RiskLevel;
+import com.mindsafe.common.tenant.TocTenant;
 import com.mindsafe.domain.entity.CounselingSession;
 import com.mindsafe.domain.entity.RiskEvent;
 import com.mindsafe.domain.mapper.CounselingSessionMapper;
@@ -67,7 +68,10 @@ public class OutputSafetyReporterImpl implements OutputSafetyReporter {
             );
             event.setDetectedBy("output_filter");
             // S-009（doing/93）：统一写入入口（RED 需教师通知；通知失败由 writer 标记 failed 进补偿队列 P0-4）
-            riskEventWriter.write(event, true);
+            // 发布就绪加固（2026-12-20）：toC 家庭无学校教师链路，仅内部留痕（needsNotify=false），
+            // 避免输出安全事件误写学校教师通知/outbox；家长评估聚合亦排除 output_* 系统事件。
+            boolean needsNotify = !TocTenant.TENANT_ID.equals(session.getTenantId());
+            riskEventWriter.write(event, needsNotify);
 
             log.warn("Layer1 输出违规已记录: sessionId={}, category={}, keyword={}, riskEventId={}",
                     sessionId, category, matchedKeyword, event.getRiskEventId());
@@ -144,7 +148,10 @@ public class OutputSafetyReporterImpl implements OutputSafetyReporter {
             // doing/92 R-015：审查 JSON 落库（TC260 人工抽检依据）
             event.setReviewJson(reviewJson);
             // S-009（doing/93）：统一写入入口（rewrite=YELLOW 不通知；block/escalate 通知教师）
-            riskEventWriter.write(event, level != RiskLevel.YELLOW);
+            // 发布就绪加固：toC 无学校教师通知链路，输出安全事件仅内部留痕
+            boolean needsNotify = !TocTenant.TENANT_ID.equals(session.getTenantId())
+                    && level != RiskLevel.YELLOW;
+            riskEventWriter.write(event, needsNotify);
 
             log.warn("Layer2 召回已执行: sessionId={}, decision={}, replaced=true, riskEventId={}",
                     sessionId, decision, event.getRiskEventId());

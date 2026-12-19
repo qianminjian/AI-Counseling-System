@@ -92,6 +92,18 @@ class OutputSafetyReporterImplTest {
         }
 
         @Test
+        @DisplayName("发布就绪加固：toC 会话 Layer1 违规仅内部留痕（write(event, false)），不误通知学校教师")
+        void tocBlock_doesNotNotifyTeacher() {
+            CounselingSession tocSession = session();
+            tocSession.setTenantId(com.mindsafe.common.tenant.TocTenant.TENANT_ID);
+            when(sessionMapper.selectById(sessionId)).thenReturn(tocSession);
+
+            reporter.reportLayer1Block(sessionId, "self_harm", "关键词", "片段");
+
+            verify(riskEventWriter).write(any(RiskEvent.class), eq(false));
+        }
+
+        @Test
         @DisplayName("会话不存在 → 优雅降级，不落库不通知")
         void missingSession_skips() {
             when(sessionMapper.selectById(sessionId)).thenReturn(null);
@@ -203,6 +215,19 @@ class OutputSafetyReporterImplTest {
             assertThat(captor.getValue().getRiskType()).isEqualTo("output_safety:recall:escalate");
             assertThat(captor.getValue().getRiskLevel()).isEqualTo(RiskLevel.RED.severity());
             assertThat(captor.getValue().getReviewJson()).isEqualTo("{}");
+        }
+
+        @Test
+        @DisplayName("发布就绪加固：toC 会话 Layer2 escalate 召回仅内部留痕（write(event, false)）")
+        void tocEscalate_doesNotNotifyTeacher() {
+            CounselingSession tocSession = session();
+            tocSession.setTenantId(com.mindsafe.common.tenant.TocTenant.TENANT_ID);
+            when(sessionMapper.selectById(sessionId)).thenReturn(tocSession);
+            when(chatMemoryAppender.hasMessages(anyString())).thenReturn(true);
+
+            reporter.applyLayer2Recall(sessionId, "escalate", replacement, "{}");
+
+            verify(riskEventWriter).write(any(RiskEvent.class), eq(false));
         }
 
         @Test

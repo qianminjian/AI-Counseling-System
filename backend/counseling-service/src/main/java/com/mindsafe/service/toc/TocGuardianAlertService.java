@@ -16,9 +16,6 @@ import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
 
 import java.time.Duration;
-import java.time.LocalDate;
-import java.time.ZoneId;
-import java.time.format.DateTimeFormatter;
 
 /**
  * toC 家庭版监护人分级预警服务（doing/102 §3.3，DOC-131）。
@@ -34,7 +31,6 @@ public class TocGuardianAlertService {
     private static final Logger log = LoggerFactory.getLogger(TocGuardianAlertService.class);
     private static final String DEDUP_PREFIX = "toc:guardian-alert:";
     private static final Duration DEDUP_TTL = Duration.ofHours(1);
-    private static final DateTimeFormatter DAY_FMT = DateTimeFormatter.BASIC_ISO_DATE;
 
     private final TocChildProfileMapper childProfileMapper;
     private final TocFamilyAccountMapper familyAccountMapper;
@@ -66,16 +62,19 @@ public class TocGuardianAlertService {
                 || level.severity() < RiskLevel.ORANGE.severity()) {
             return;
         }
+        // 发布就绪加固（2026-12-20）：
+        // 1) 去重键改为「孩子 + 等级」滚动 1h（原拼接小时号会在整点边界 1 分钟内重复发送，违背「1 小时去重」）；
+        // 2) 发送失败释放去重键，允许后续风险事件重试（原失败也占满 1h，导致同等级预警静默丢失）。
+        String dedupKey = DEDUP_PREFIX + profileId + ":" + level.severity();
+        boolean dedupReserved = false;
         try {
-            String dedupKey = DEDUP_PREFIX + profileId + ":" + level.severity() + ":"
-                    + LocalDate.now(ZoneId.of("Asia/Shanghai")).format(DAY_FMT) + ":"
-                    + java.time.ZonedDateTime.now(ZoneId.of("Asia/Shanghai")).getHour();
             try {
                 Boolean first = redisTemplate.opsForValue().setIfAbsent(dedupKey, "1", DEDUP_TTL);
                 if (Boolean.FALSE.equals(first)) {
                     log.info("toC 家长预警去重跳过: profileId={}, level={}", profileId, level);
                     return;
                 }
+                dedupReserved = Boolean.TRUE.equals(first);
             } catch (Exception redisEx) {
                 // Redis 异常 fail-open：安全预警优先发送（宁可重复一次，不丢预警）
                 log.warn("toC 家长预警去重 Redis 异常（继续发送）: {}", redisEx.getMessage());
@@ -83,31 +82,55 @@ public class TocGuardianAlertService {
 
             TocChildProfile profile = childProfileMapper.selectById(profileId);
             if (profile == null || profile.getFamilyAccountId() == null) {
+                releaseDedup(dedupKey, dedupReserved);
                 log.warn("toC 家长预警跳过：孩子档案不存在或未关联家庭 profileId={}", profileId);
                 return;
             }
             TocFamilyAccount account = familyAccountMapper.selectById(profile.getFamilyAccountId());
             if (account == null) {
+                releaseDedup(dedupKey, dedupReserved);
                 log.warn("toC 家长预警跳过：家庭账号不存在 profileId={}", profileId);
                 return;
             }
             String phone = encryptionService.decrypt(account.getPhone());
             if (phone == null || phone.isBlank()) {
+                releaseDedup(dedupKey, dedupReserved);
                 log.warn("toC 家长预警跳过：监护人手机号为空 profileId={}", profileId);
                 return;
             }
             String message = buildAlertMessage(level, riskCategory);
             String levelLabel = level.severity() >= RiskLevel.RED.severity() ? "紧急关注" : "需要重视";
-            boolean sent = smsService.sendGuardianAlert(phone, levelLabel, message);
+            boolean sent;
+            try {
+                sent = smsService.sendGuardianAlert(phone, levelLabel, message);
+            } catch (Exception sendEx) {
+                sent = false;
+                log.warn("toC 家长分级预警发送异常: profileId={}, level={}, err={}",
+                        profileId, level, sendEx.getMessage());
+            }
             if (sent) {
                 log.info("toC 家长分级预警已触发: profileId={}, level={}, phone={}",
                         profileId, level, PhoneMasker.mask(phone));
             } else {
-                log.warn("toC 家长分级预警发送失败: profileId={}, level={}", profileId, level);
+                releaseDedup(dedupKey, dedupReserved);
+                log.warn("toC 家长分级预警发送失败（已释放去重键供后续重试）: profileId={}, level={}",
+                        profileId, level);
             }
         } catch (Exception e) {
+            releaseDedup(dedupKey, dedupReserved);
             // 安全预警失败不得影响风险落库与孩子安全回复
             log.warn("toC 家长分级预警异常（已忽略，不影响主链路）: profileId={}, err={}", profileId, e.getMessage());
+        }
+    }
+
+    private void releaseDedup(String dedupKey, boolean reserved) {
+        if (!reserved) {
+            return;
+        }
+        try {
+            redisTemplate.delete(dedupKey);
+        } catch (Exception e) {
+            log.warn("toC 家长预警去重键释放失败: key={}, err={}", dedupKey, e.getMessage());
         }
     }
 

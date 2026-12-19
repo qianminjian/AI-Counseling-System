@@ -61,10 +61,14 @@ class TocAssessmentServiceTest {
     }
 
     private MessageSummary msg(String emotion) {
+        return msgAt(emotion, Instant.now());
+    }
+
+    private MessageSummary msgAt(String emotion, Instant at) {
         MessageSummary m = new MessageSummary();
         m.setEmotionLabel(emotion);
         m.setRiskLevel(0);
-        m.setCreatedAt(Instant.now());
+        m.setCreatedAt(at);
         return m;
     }
 
@@ -216,6 +220,62 @@ class TocAssessmentServiceTest {
         assertThat(comparison.get("direction")).isEqualTo("improving");
         assertThat(comparison.get("levelDelta")).isEqualTo(-3);
         assertThat(result).doesNotContainKeys("transcript", "rawContent", "messages");
+    }
+
+    @Test
+    @DisplayName("发布就绪加固：输出安全事件（output_filter/output_review）不计入孩子成长观察等级")
+    void ignoresOutputSafetyEvents() {
+        RiskEvent outputFilter = risk(3, "output_safety:self_harm");
+        outputFilter.setDetectedBy("output_filter");
+        RiskEvent outputReview = risk(2, "output_safety:recall:block");
+        outputReview.setDetectedBy("output_review");
+        when(riskEventMapper.selectList(any())).thenReturn(List.of(outputFilter, outputReview));
+
+        Map<String, Object> result = service.assess(profileId, "小明");
+
+        assertThat(result.get("level")).isEqualTo("L0");
+        @SuppressWarnings("unchecked")
+        Map<String, Object> stats = (Map<String, Object>) result.get("stats");
+        assertThat(stats.get("riskEvents7d")).isEqualTo(0);
+    }
+
+    @Test
+    @DisplayName("发布就绪加固：同等级周对比按负面占比变化判定 worsening/improving")
+    @SuppressWarnings("unchecked")
+    void trends_sameLevelNegativeRatioChange() {
+        Instant now = Instant.now();
+        List<MessageSummary> messages = new ArrayList<>();
+        // 前一周（7~14 天前）：8 负面 / 20 条 = 0.40 → L1
+        for (int i = 0; i < 20; i++) {
+            messages.add(msgAt(i < 8 ? "sad" : "happy", now.minus(java.time.Duration.ofDays(9))));
+        }
+        // 当前周（近 7 天）：11 负面 / 20 条 = 0.55 → 仍 L1，但负面占比 +0.15 → worsening
+        for (int i = 0; i < 20; i++) {
+            messages.add(msgAt(i < 11 ? "sad" : "happy", now.minus(java.time.Duration.ofDays(1))));
+        }
+        when(messageSummaryMapper.selectList(any())).thenReturn(messages);
+
+        Map<String, Object> result = service.assess(profileId, "小明");
+
+        Map<String, Object> trends = (Map<String, Object>) result.get("trends");
+        Map<String, Object> comparison = (Map<String, Object>) trends.get("comparison");
+        assertThat(comparison.get("currentLevel")).isEqualTo("L1");
+        assertThat(comparison.get("previousLevel")).isEqualTo("L1");
+        assertThat(comparison.get("levelDelta")).isEqualTo(0);
+        assertThat(comparison.get("direction")).isEqualTo("worsening");
+
+        // 反向：当前周 8/20=0.40、前一周 11/20=0.55 → 同等级 improving
+        List<MessageSummary> reverse = new ArrayList<>();
+        for (int i = 0; i < 20; i++) {
+            reverse.add(msgAt(i < 8 ? "sad" : "happy", now.minus(java.time.Duration.ofDays(1))));
+        }
+        for (int i = 0; i < 20; i++) {
+            reverse.add(msgAt(i < 11 ? "sad" : "happy", now.minus(java.time.Duration.ofDays(9))));
+        }
+        when(messageSummaryMapper.selectList(any())).thenReturn(reverse);
+        Map<String, Object> improved = service.assess(profileId, "小明");
+        Map<String, Object> cmp2 = (Map<String, Object>) ((Map<String, Object>) improved.get("trends")).get("comparison");
+        assertThat(cmp2.get("direction")).isEqualTo("improving");
     }
 
     @Test

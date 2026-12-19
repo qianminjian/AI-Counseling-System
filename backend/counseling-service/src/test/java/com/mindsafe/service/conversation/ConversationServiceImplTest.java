@@ -287,6 +287,24 @@ class ConversationServiceImplTest {
         testNudgeAts.put(sessionId, lastNudgeAt);
     }
 
+    @Test
+    @DisplayName("发布就绪加固：TOC 消息摘要情绪标签不复制会话入场情绪（防 nervous 保守映射致 L2 误报）")
+    void tocSummaryEmotionLabelUsesPerTurnSignal() {
+        UUID tocTenant = com.mindsafe.common.tenant.TocTenant.TENANT_ID;
+        // TOC 无本轮语音情绪 → neutral（即使会话入场为 nervous）
+        assertThat(ConversationServiceImpl.resolveSummaryEmotionLabel(tocTenant, null, null, "nervous"))
+                .isEqualTo("neutral");
+        // 低置信度语音情绪 → neutral
+        assertThat(ConversationServiceImpl.resolveSummaryEmotionLabel(tocTenant, "sad", 0.5, "nervous"))
+                .isEqualTo("neutral");
+        // 高置信度语音情绪 → 采用本轮标签
+        assertThat(ConversationServiceImpl.resolveSummaryEmotionLabel(tocTenant, "sad", 0.9, "nervous"))
+                .isEqualTo("sad");
+        // toB 保持既有语义（会话情绪标签）
+        assertThat(ConversationServiceImpl.resolveSummaryEmotionLabel(UUID.randomUUID(), null, null, "nervous"))
+                .isEqualTo("nervous");
+    }
+
     @Nested
     @DisplayName("问候语个性化（design/28 §2.2）")
     class Greeting {

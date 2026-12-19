@@ -145,11 +145,16 @@ public class TocAssessmentService {
         Instant since30 = now.minus(Duration.ofDays(MONTH_DAYS));
 
         // Phase B：一次读取最近 30 天数据，在内存中切分 7d/14d/周桶/月报，减少重复查询。
-        List<RiskEvent> allRisks = riskEventMapper.selectList(new LambdaQueryWrapper<RiskEvent>()
+        List<RiskEvent> loadedRisks = riskEventMapper.selectList(new LambdaQueryWrapper<RiskEvent>()
                 .eq(RiskEvent::getTenantId, TocTenant.TENANT_ID)
                 .eq(RiskEvent::getStudentUserId, profileId)
                 .ge(RiskEvent::getDetectedAt, since30)
                 .orderByDesc(RiskEvent::getDetectedAt));
+        // 发布就绪加固（2026-12-20）：输出安全事件（output_filter/output_review）是 AI 输出质量留痕，
+        // 不是孩子风险信号——排除出成长观察等级/预警/趋势聚合，避免孩子因系统输出问题被误判 L3/L4。
+        List<RiskEvent> allRisks = loadedRisks == null ? List.of() : loadedRisks.stream()
+                .filter(r -> !isOutputSafetyEvent(r))
+                .toList();
         List<CounselingSession> allSessions = counselingSessionMapper.selectList(new LambdaQueryWrapper<CounselingSession>()
                 .eq(CounselingSession::getTenantId, TocTenant.TENANT_ID)
                 .eq(CounselingSession::getStudentUserId, profileId)
@@ -345,15 +350,26 @@ public class TocAssessmentService {
         int delta = TocSupportPolicy.severity(currentLevel) - TocSupportPolicy.severity(previousLevel);
         boolean noData = currentEvents + previousEvents + currentSessions + previousSessions
                 + currentMessages + previousMessages == 0;
-        String direction = noData ? "insufficient_data"
-                : delta < 0 ? "improving" : delta > 0 ? "worsening" : "stable";
         double negativeDelta = doubleOf(currentWeek.get("negativeRatio")) - doubleOf(previousWeek.get("negativeRatio"));
+        int riskDelta = currentEvents - previousEvents;
+        // 发布就绪加固（2026-12-20）：同等级周对比不再只看等级差——同档位下风险事件/负面占比
+        // 明显变化也反映在 direction（阈值 0.10），避免「情绪明显变差但等级未跨档」显示 stable。
+        String direction;
+        if (noData) {
+            direction = "insufficient_data";
+        } else if (delta < 0 || (delta == 0 && (riskDelta < 0 || negativeDelta <= -0.10))) {
+            direction = "improving";
+        } else if (delta > 0 || (delta == 0 && (riskDelta > 0 || negativeDelta >= 0.10))) {
+            direction = "worsening";
+        } else {
+            direction = "stable";
+        }
         comparison.put("currentLevel", currentLevel);
         comparison.put("previousLevel", previousLevel);
         comparison.put("direction", direction);
         comparison.put("levelDelta", delta);
         comparison.put("negativeRatioDelta", Math.round(negativeDelta * 100.0) / 100.0);
-        comparison.put("riskEventsDelta", currentEvents - previousEvents);
+        comparison.put("riskEventsDelta", riskDelta);
 
         Map<String, Object> trends = new LinkedHashMap<>();
         trends.put("rangeDays", TREND_RANGE_DAYS);
@@ -417,7 +433,7 @@ public class TocAssessmentService {
         String status;
         String detail;
         boolean safetyCategory = risks.stream().anyMatch(r -> {
-            String type = r.getRiskType() == null ? "" : r.getRiskType();
+            String type = r.getRiskType() == null ? "" : r.getRiskType().toLowerCase(java.util.Locale.ROOT);
             return type.contains("bullying") || type.contains("abuse") || type.contains("peer") || type.contains("family");
         });
         Double helpSeeking = doubleValue(socialGraph, "help_seeking");
@@ -761,6 +777,14 @@ public class TocAssessmentService {
 
     private static boolean inRange(Instant ts, Instant start, Instant end) {
         return ts != null && !ts.isBefore(start) && ts.isBefore(end);
+    }
+
+    private static boolean isOutputSafetyEvent(RiskEvent risk) {
+        if (risk == null) {
+            return false;
+        }
+        String detectedBy = risk.getDetectedBy();
+        return "output_filter".equalsIgnoreCase(detectedBy) || "output_review".equalsIgnoreCase(detectedBy);
     }
 
     private String stressorLabels(Map<String, Object> latestObservation) {

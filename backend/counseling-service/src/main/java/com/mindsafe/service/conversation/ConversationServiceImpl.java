@@ -330,7 +330,13 @@ public class ConversationServiceImpl implements ConversationService {
 
         // 4. 持久化学生消息摘要（异步，不阻塞主流程）
         int riskLevelValue = fusedLevel != null ? fusedLevel.severity() : 0;
-        messageSummaryService.persistStudentMessageSummary(session, turn, content, session.getEmotionTag(), riskLevelValue);
+        // 发布就绪加固（2026-12-20）：toC 消息级情绪标签不再复制「会话入场情绪」。
+        // 设备端按保守策略把中性/未知情绪映射为 nervous（负面），若每条消息都复制会话标签，
+        // 5 条正常聊天消息即触发成长观察 L2「负面占比≥60%」误报；TOC 仅采用本轮有效语音情绪
+        // （置信度>0.6），否则记 neutral（文本关键词/风险事件仍由既有风险管线捕获）。toB 不变。
+        String summaryEmotionLabel = resolveSummaryEmotionLabel(
+                session.getTenantId(), voiceEmotion, voiceEmotionConfidence, session.getEmotionTag());
+        messageSummaryService.persistStudentMessageSummary(session, turn, content, summaryEmotionLabel, riskLevelValue);
 
         // 4.1 冷场决策模型信号更新：学生消息类型 + 风险快照（孩子说话即清零暖场计数）
         session.recordStudentMessage(ConversationUtils.classifyStudentMessage(content, fusedLevel != null, session.getEmotionTag()));
@@ -691,6 +697,22 @@ public class ConversationServiceImpl implements ConversationService {
      * SEC-001：会话归属校验——调用方租户与学生身份必须与会话状态完全匹配。
      * Redis 面不受租户拦截器保护，此校验是防跨会话劫持的唯一防线。
      */
+    /**
+     * 学生消息摘要情绪标签裁决（发布就绪加固，2026-12-20）：
+     * TOC 仅采用本轮有效语音情绪（置信度 &gt; 0.6），缺省 neutral——避免设备端保守映射
+     * （neutral→nervous）的会话入场情绪被复制到每条消息，造成成长观察负面占比误报；
+     * toB 保持既有会话情绪标签语义不变。
+     */
+    static String resolveSummaryEmotionLabel(UUID tenantId, String voiceEmotion,
+                                             Double voiceEmotionConfidence, String sessionEmotionTag) {
+        if (TocTenant.TENANT_ID.equals(tenantId)) {
+            return (voiceEmotion != null && !voiceEmotion.isBlank()
+                    && voiceEmotionConfidence != null && voiceEmotionConfidence > 0.6)
+                    ? voiceEmotion : "neutral";
+        }
+        return sessionEmotionTag;
+    }
+
     private boolean isSessionOwner(SessionState session, UUID tenantId, UUID studentUserId) {
         return java.util.Objects.equals(session.getTenantId(), tenantId)
                 && java.util.Objects.equals(session.getStudentUserId(), studentUserId);
