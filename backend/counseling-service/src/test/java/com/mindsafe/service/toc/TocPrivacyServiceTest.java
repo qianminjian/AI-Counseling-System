@@ -7,6 +7,7 @@ import com.mindsafe.domain.entity.TocFamilyAccount;
 import com.mindsafe.domain.mapper.TocChildProfileMapper;
 import com.mindsafe.domain.mapper.TocFamilyAccountMapper;
 import com.mindsafe.service.audit.AuditLogService;
+import com.mindsafe.service.security.FieldEncryptionService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -18,6 +19,7 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
@@ -37,6 +39,8 @@ class TocPrivacyServiceTest {
     private TocChildProfileMapper profileMapper;
     private TocDeviceService tocDeviceService;
     private AuditLogService auditLogService;
+    private TocDataEraser dataEraser;
+    private FieldEncryptionService encryptionService;
     private TocPrivacyService service;
 
     private final UUID familyAccountId = UUID.randomUUID();
@@ -47,7 +51,11 @@ class TocPrivacyServiceTest {
         profileMapper = mock(TocChildProfileMapper.class);
         tocDeviceService = mock(TocDeviceService.class);
         auditLogService = mock(AuditLogService.class);
-        service = new TocPrivacyService(accountMapper, profileMapper, tocDeviceService, auditLogService);
+        dataEraser = mock(TocDataEraser.class);
+        encryptionService = mock(FieldEncryptionService.class);
+        when(encryptionService.decrypt(anyString())).thenAnswer(i -> i.getArgument(0));
+        service = new TocPrivacyService(accountMapper, profileMapper, tocDeviceService,
+                auditLogService, dataEraser, encryptionService);
     }
 
     private TocFamilyAccount activeAccount() {
@@ -70,6 +78,7 @@ class TocPrivacyServiceTest {
         assertThat(result.get("profileCount")).isEqualTo(2L);
         assertThat(result.get("deviceCount")).isEqualTo(1L);
         assertThat(result.get("status")).isEqualTo(TocFamilyAccount.STATUS_ACTIVE);
+        assertThat(result.get("phone")).isEqualTo("138****8000");
     }
 
     @Test
@@ -89,6 +98,7 @@ class TocPrivacyServiceTest {
         assertThat(result.get("accountStatus")).isEqualTo(TocFamilyAccount.STATUS_DISABLED);
         verify(tocDeviceService).unbind(familyAccountId, "K7M2P9XW4AQ", familyAccountId.toString());
         verify(tocDeviceService).unbind(familyAccountId, "A1B2C3D4E5F", familyAccountId.toString());
+        verify(dataEraser).eraseProfileData(p1.getProfileId());
         verify(profileMapper).deleteById(p1.getProfileId());
         verify(accountMapper).updateById(any(TocFamilyAccount.class));
         // E-P0-2：不可逆删除写审计（平台级 tenantId=null，resourceType=toc_family_account）
@@ -113,6 +123,7 @@ class TocPrivacyServiceTest {
         // 解绑失败的设备被跳过，其余流程继续
         assertThat(result.get("unboundDevices")).isEqualTo(1);
         assertThat(result.get("deletedProfiles")).isEqualTo(1);
+        verify(dataEraser).eraseProfileData(p1.getProfileId());
         verify(profileMapper).deleteById(p1.getProfileId());
         verify(accountMapper).updateById(any(TocFamilyAccount.class));
         verify(auditLogService).log(isNull(), isNull(), eq("TOC_DATA_DELETE"),

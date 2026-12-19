@@ -6,9 +6,11 @@ import com.mindsafe.domain.entity.DeviceOperation;
 import com.mindsafe.domain.mapper.DeviceOperationMapper;
 import com.mindsafe.domain.entity.DeviceBindCode;
 import com.mindsafe.domain.entity.DeviceBinding;
+import com.mindsafe.domain.entity.TocChildProfile;
 import com.mindsafe.domain.mapper.DeviceBindCodeMapper;
 import com.mindsafe.domain.mapper.DeviceBindingMapper;
 import com.mindsafe.domain.mapper.DeviceMapper;
+import com.mindsafe.domain.mapper.TocChildProfileMapper;
 import com.mindsafe.common.dto.ErrorCode;
 import com.mindsafe.common.exception.BizException;
 import com.mindsafe.domain.util.DeviceCodeUtil;
@@ -46,19 +48,22 @@ public class DeviceService {
     private final DevicePreferenceService preferenceService;
     private final DeviceSecurityService securityService;
     private final DeviceOperationMapper operationMapper;
+    private final TocChildProfileMapper tocChildProfileMapper;
     private final SecureRandom secureRandom = new SecureRandom();
 
     public DeviceService(DeviceMapper deviceMapper, DeviceBindingMapper bindingMapper,
                          DeviceBindCodeMapper bindCodeMapper,
                          DevicePreferenceService preferenceService,
                          DeviceSecurityService securityService,
-                         DeviceOperationMapper operationMapper) {
+                         DeviceOperationMapper operationMapper,
+                         TocChildProfileMapper tocChildProfileMapper) {
         this.deviceMapper = deviceMapper;
         this.bindingMapper = bindingMapper;
         this.bindCodeMapper = bindCodeMapper;
         this.preferenceService = preferenceService;
         this.securityService = securityService;
         this.operationMapper = operationMapper;
+        this.tocChildProfileMapper = tocChildProfileMapper;
     }
 
     /**
@@ -318,9 +323,59 @@ public class DeviceService {
         if (preferences != null) {
             config.put("preferences", preferences);
         }
+        // doing/100 §4.3：toC 家庭绑定下发孩子列表（设备端选择孩子）+ 默认孩子（绑定 student_id）
+        DeviceBinding familyBinding = bindingMapper.selectOne(
+                new LambdaQueryWrapper<DeviceBinding>()
+                        .eq(DeviceBinding::getDeviceId, device.getDeviceId())
+                        .eq(DeviceBinding::getBindType, DeviceBinding.BIND_TYPE_FAMILY)
+                        .eq(DeviceBinding::getStatus, DeviceBinding.STATUS_ACTIVE)
+                        .orderByDesc(DeviceBinding::getBoundAt)
+                        .last("LIMIT 1"));
+        if (familyBinding != null) {
+            List<TocChildProfile> profiles = tocChildProfileMapper.selectList(
+                    new LambdaQueryWrapper<TocChildProfile>()
+                            .eq(TocChildProfile::getFamilyAccountId, familyBinding.getBindTargetId())
+                            .orderByDesc(TocChildProfile::getCreatedAt));
+            List<Map<String, Object>> children = profiles.stream().map(p -> {
+                Map<String, Object> item = new LinkedHashMap<>();
+                item.put("profileId", p.getProfileId().toString());
+                item.put("nickname", p.getNickname());
+                return item;
+            }).toList();
+            config.put("children", children);
+            UUID defaultProfileId = familyBinding.getStudentId();
+            if (defaultProfileId != null
+                    && profiles.stream().anyMatch(p -> defaultProfileId.equals(p.getProfileId()))) {
+                config.put("defaultProfileId", defaultProfileId.toString());
+            }
+        }
         // AD-002：config/pull 为匿名通道（permitAll），不在此下发 deviceToken（防凭证泄露）
         // deviceToken 仅由 reportOnline 返回（设备上线时获取，后续请求走 DVC_ token）
         return config;
+    }
+
+    /**
+     * 设备凭证续期（doing/100 §4.3，G-5）：device token 24h 过期后，设备用 deviceSecret
+     * 做 HMAC 请求签名证明持有密钥（body|timestamp|nonce，校验复用
+     * {@link DeviceSecurityService#verifyRequestSignature}），通过后轮换签发新 token/secret。
+     */
+    public Map<String, Object> renewCredentials(String deviceCode, String rawBody,
+                                                String timestamp, String nonce, String signature) {
+        Device device = requireDevice(deviceCode);
+        if (Device.STATUS_RETIRED.equals(device.getStatus())) {
+            throw new BizException(ErrorCode.PARAM_INVALID, "设备已注销");
+        }
+        if (!securityService.verifyRequestSignature(deviceCode, rawBody, timestamp, nonce, signature)) {
+            throw new BizException(ErrorCode.UNAUTHORIZED, "设备续期签名校验失败或已过期");
+        }
+        DeviceSecurityService.DeviceSecurityCredentials creds = securityService.issueCredentials(device);
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("deviceCode", deviceCode);
+        result.put("deviceToken", creds.token());
+        result.put("deviceSecret", creds.secret());
+        result.put("tokenExpiresAt", creds.expiresAt());
+        result.put("status", device.getStatus());
+        return result;
     }
 
     /** 固件升级受理（CFG-008 M13，AC-84-20）：登记操作意图（真实执行由固件侧）。 */

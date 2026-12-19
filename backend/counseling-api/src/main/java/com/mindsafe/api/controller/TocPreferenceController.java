@@ -6,6 +6,7 @@ import com.mindsafe.common.dto.ApiResponse;
 import com.mindsafe.common.dto.ErrorCode;
 import com.mindsafe.common.exception.BizException;
 import com.mindsafe.service.device.DevicePreferenceService;
+import com.mindsafe.service.toc.TocDeviceService;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 
@@ -23,31 +24,43 @@ import java.util.UUID;
 public class TocPreferenceController {
 
     private final DevicePreferenceService preferenceService;
+    private final TocDeviceService tocDeviceService;
 
-    public TocPreferenceController(DevicePreferenceService preferenceService) {
+    public TocPreferenceController(DevicePreferenceService preferenceService,
+                                   TocDeviceService tocDeviceService) {
         this.preferenceService = preferenceService;
+        this.tocDeviceService = tocDeviceService;
     }
 
-    /** 查询设备偏好 */
+    /** 查询设备偏好（先校验设备属于当前家庭，防跨家庭探测） */
     @GetMapping
     public ApiResponse<Map<String, Object>> get(Authentication auth, @PathVariable String deviceCode) {
-        Map<String, Object> prefs = preferenceService.getPreferences(accountId(auth), deviceCode);
+        UUID familyAccountId = accountId(auth);
+        tocDeviceService.requireFamilyDevice(familyAccountId, deviceCode);
+        Map<String, Object> prefs = preferenceService.getPreferences(familyAccountId, deviceCode);
         if (prefs == null) {
             throw new BizException(ErrorCode.RESOURCE_NOT_FOUND, "该设备无偏好设置");
         }
         return ApiResponse.ok(prefs);
     }
 
-    /** 设置设备偏好：body = {volume?, voicePersona?, dialoguePref?} */
+    /** 设置设备偏好：body = {volume?, voicePersona?, dialoguePref?}（仅允许当前家庭已绑定设备） */
     @PutMapping
     public ApiResponse<Map<String, Object>> set(Authentication auth, @PathVariable String deviceCode,
                                                 @RequestBody Map<String, Object> body) {
-        Integer volume = body.get("volume") == null ? null : Integer.parseInt(String.valueOf(body.get("volume")));
+        UUID familyAccountId = accountId(auth);
+        tocDeviceService.requireFamilyDevice(familyAccountId, deviceCode);
+        Integer volume;
+        try {
+            volume = body.get("volume") == null ? null : Integer.parseInt(String.valueOf(body.get("volume")));
+        } catch (NumberFormatException e) {
+            throw new BizException(ErrorCode.PARAM_INVALID, "音量范围为 0-100");
+        }
         String voicePersona = body.get("voicePersona") == null ? null : String.valueOf(body.get("voicePersona"));
         String dialoguePref = body.get("dialoguePref") == null ? null : String.valueOf(body.get("dialoguePref"));
         try {
             return ApiResponse.ok(preferenceService.setPreferences(
-                    accountId(auth), deviceCode, volume, voicePersona, dialoguePref));
+                    familyAccountId, deviceCode, volume, voicePersona, dialoguePref));
         } catch (IllegalArgumentException e) {
             throw new BizException(ErrorCode.PARAM_INVALID, e.getMessage());
         }

@@ -26,6 +26,8 @@ import static org.mockito.Mockito.when;
 class TocFamilyServiceTest {
 
     private TocChildProfileMapper profileMapper;
+    private TocChildIdentityService identityService;
+    private TocDataEraser dataEraser;
     private TocFamilyService service;
 
     private final UUID accountId = UUID.randomUUID();
@@ -33,7 +35,9 @@ class TocFamilyServiceTest {
     @BeforeEach
     void setUp() {
         profileMapper = mock(TocChildProfileMapper.class);
-        service = new TocFamilyService(profileMapper);
+        identityService = mock(TocChildIdentityService.class);
+        dataEraser = mock(TocDataEraser.class);
+        service = new TocFamilyService(profileMapper, identityService, dataEraser);
     }
 
     private TocChildProfile ownedProfile() {
@@ -69,6 +73,7 @@ class TocFamilyServiceTest {
         assertThat(p.getNickname()).isEqualTo("小明");
         assertThat(p.getAge()).isEqualTo(8);
         verify(profileMapper).insert(any(TocChildProfile.class));
+        verify(identityService).ensureForProfile(p);
     }
 
     @Test
@@ -89,6 +94,7 @@ class TocFamilyServiceTest {
         TocChildProfile p = ownedProfile();
         when(profileMapper.selectById(p.getProfileId())).thenReturn(p);
         service.deleteProfile(accountId, p.getProfileId());
+        verify(dataEraser).eraseProfileData(p.getProfileId());
         verify(profileMapper).deleteById(p.getProfileId());
     }
 
@@ -103,5 +109,6 @@ class TocFamilyServiceTest {
                 .extracting(e -> ((BizException) e).getErrorCode())
                 .isEqualTo(ErrorCode.FORBIDDEN);
         verify(profileMapper, org.mockito.Mockito.never()).deleteById(any(UUID.class));
+        verify(dataEraser, org.mockito.Mockito.never()).eraseProfileData(any(UUID.class));
     }
 }

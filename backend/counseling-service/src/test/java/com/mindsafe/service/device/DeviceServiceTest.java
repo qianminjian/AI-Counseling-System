@@ -5,10 +5,12 @@ import com.mindsafe.domain.entity.Device;
 import com.mindsafe.domain.entity.DeviceBindCode;
 import com.mindsafe.domain.entity.DeviceBinding;
 import com.mindsafe.domain.entity.DeviceOperation;
+import com.mindsafe.domain.entity.TocChildProfile;
 import com.mindsafe.domain.mapper.DeviceBindCodeMapper;
 import com.mindsafe.domain.mapper.DeviceBindingMapper;
 import com.mindsafe.domain.mapper.DeviceMapper;
 import com.mindsafe.domain.mapper.DeviceOperationMapper;
+import com.mindsafe.domain.mapper.TocChildProfileMapper;
 import com.mindsafe.domain.util.DeviceCodeUtil;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -41,6 +43,7 @@ class DeviceServiceTest {
     private DeviceBindCodeMapper bindCodeMapper;
     private DeviceSecurityService securityService;
     private DeviceOperationMapper operationMapper;
+    private TocChildProfileMapper tocChildProfileMapper;
     private DeviceService service;
 
     private final String deviceCode = DeviceCodeUtil.generate("BB-2026-000123");
@@ -55,8 +58,9 @@ class DeviceServiceTest {
         when(securityService.issueCredentials(any())).thenReturn(
                 new DeviceSecurityService.DeviceSecurityCredentials("DVC_test_token_abc", 9999999999999L, "test-secret"));
         operationMapper = mock(DeviceOperationMapper.class);
+        tocChildProfileMapper = mock(TocChildProfileMapper.class);
         service = new DeviceService(deviceMapper, bindingMapper, bindCodeMapper,
-                mock(DevicePreferenceService.class), securityService, operationMapper);
+                mock(DevicePreferenceService.class), securityService, operationMapper, tocChildProfileMapper);
     }
 
     private Device unboundDevice() {
@@ -350,6 +354,72 @@ class DeviceServiceTest {
         Map<String, Object> config = service.pullConfig(deviceCode, "DVC_VALID");
 
         assertThat(config.get("serverUrl")).isEqualTo("https://mindsafe.school.local");
+    }
+
+    @Test
+    @DisplayName("配置拉取：toC FAMILY 绑定下发孩子列表与默认孩子（doing/100 §4.3）")
+    void pullConfigFamilyChildren() {
+        Device d = unboundDevice();
+        d.setStatus(Device.STATUS_ONLINE_BOUND);
+        when(deviceMapper.selectOne(any())).thenReturn(d);
+        when(securityService.validateToken("DVC_VALID", deviceCode)).thenReturn(true);
+
+        UUID familyId = UUID.randomUUID();
+        UUID child1 = UUID.randomUUID();
+        UUID child2 = UUID.randomUUID();
+        DeviceBinding familyBinding = new DeviceBinding();
+        familyBinding.setBindingId(UUID.randomUUID());
+        familyBinding.setDeviceId(deviceId);
+        familyBinding.setBindType(DeviceBinding.BIND_TYPE_FAMILY);
+        familyBinding.setBindTargetId(familyId);
+        familyBinding.setStudentId(child1);
+        familyBinding.setStatus(DeviceBinding.STATUS_ACTIVE);
+        when(bindingMapper.selectOne(any())).thenReturn(familyBinding);
+
+        TocChildProfile p1 = new TocChildProfile();
+        p1.setProfileId(child1);
+        p1.setFamilyAccountId(familyId);
+        p1.setNickname("小明");
+        TocChildProfile p2 = new TocChildProfile();
+        p2.setProfileId(child2);
+        p2.setFamilyAccountId(familyId);
+        p2.setNickname("小红");
+        when(tocChildProfileMapper.selectList(any())).thenReturn(List.of(p1, p2));
+
+        Map<String, Object> config = service.pullConfig(deviceCode, "DVC_VALID");
+
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> children = (List<Map<String, Object>>) config.get("children");
+        assertThat(children).hasSize(2);
+        assertThat(children.get(0)).containsEntry("profileId", child1.toString()).containsEntry("nickname", "小明");
+        assertThat(config.get("defaultProfileId")).isEqualTo(child1.toString());
+    }
+
+    @Test
+    @DisplayName("设备凭证续期：HMAC 签名校验通过 → 轮换签发新 token/secret")
+    void renewCredentialsOk() {
+        when(deviceMapper.selectOne(any())).thenReturn(unboundDevice());
+        when(securityService.verifyRequestSignature(deviceCode, "{\"deviceCode\":\"" + deviceCode + "\"}", "1000", "n1", "sig"))
+                .thenReturn(true);
+
+        Map<String, Object> result = service.renewCredentials(
+                deviceCode, "{\"deviceCode\":\"" + deviceCode + "\"}", "1000", "n1", "sig");
+
+        assertThat(result.get("deviceToken")).isEqualTo("DVC_test_token_abc");
+        assertThat(result.get("deviceSecret")).isEqualTo("test-secret");
+        verify(securityService).issueCredentials(any(Device.class));
+    }
+
+    @Test
+    @DisplayName("设备凭证续期：签名校验失败 → 401 拒绝")
+    void renewCredentialsRejectsBadSignature() {
+        when(deviceMapper.selectOne(any())).thenReturn(unboundDevice());
+        when(securityService.verifyRequestSignature(any(), any(), any(), any(), any())).thenReturn(false);
+
+        assertThatThrownBy(() -> service.renewCredentials(deviceCode, "{}", "1", "n", "bad"))
+                .isInstanceOf(BizException.class)
+                .extracting(e -> ((BizException) e).getErrorCode())
+                .isEqualTo(com.mindsafe.common.dto.ErrorCode.UNAUTHORIZED);
     }
 
     // ===== CFG-008 M13：设备操作（ota/reboot/factory-reset） =====

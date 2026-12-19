@@ -4,11 +4,13 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.mindsafe.common.dto.ErrorCode;
 import com.mindsafe.common.exception.BizException;
 import com.mindsafe.common.tenant.TenantContextHolder;
+import com.mindsafe.common.util.PhoneMasker;
 import com.mindsafe.domain.entity.TocChildProfile;
 import com.mindsafe.domain.entity.TocFamilyAccount;
 import com.mindsafe.domain.mapper.TocChildProfileMapper;
 import com.mindsafe.domain.mapper.TocFamilyAccountMapper;
 import com.mindsafe.service.audit.AuditLogService;
+import com.mindsafe.service.security.FieldEncryptionService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -38,15 +40,21 @@ public class TocPrivacyService {
     private final TocChildProfileMapper profileMapper;
     private final TocDeviceService tocDeviceService;
     private final AuditLogService auditLogService;
+    private final TocDataEraser dataEraser;
+    private final FieldEncryptionService encryptionService;
 
     public TocPrivacyService(TocFamilyAccountMapper accountMapper,
                              TocChildProfileMapper profileMapper,
                              TocDeviceService tocDeviceService,
-                             AuditLogService auditLogService) {
+                             AuditLogService auditLogService,
+                             TocDataEraser dataEraser,
+                             FieldEncryptionService encryptionService) {
         this.accountMapper = accountMapper;
         this.profileMapper = profileMapper;
         this.tocDeviceService = tocDeviceService;
         this.auditLogService = auditLogService;
+        this.dataEraser = dataEraser;
+        this.encryptionService = encryptionService;
     }
 
     /** 数据清单预览（账号/档案数/设备数，TOC-007 查看）。 */
@@ -59,7 +67,7 @@ public class TocPrivacyService {
 
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("familyAccountId", familyAccountId);
-        result.put("phone", account.getPhone());
+        result.put("phone", PhoneMasker.mask(encryptionService.decrypt(account.getPhone())));
         result.put("status", account.getStatus());
         result.put("profileCount", profileCount);
         result.put("deviceCount", deviceCount);
@@ -94,11 +102,12 @@ public class TocPrivacyService {
             }
         }
 
-        // 2. 删除全部孩子档案
+        // 2. 删除全部孩子档案（先擦除 toC 对话数据/影子用户/同意记录，再删档案）
         List<TocChildProfile> profiles = profileMapper.selectList(
                 new LambdaQueryWrapper<TocChildProfile>()
                         .eq(TocChildProfile::getFamilyAccountId, familyAccountId));
         for (TocChildProfile p : profiles) {
+            dataEraser.eraseProfileData(p.getProfileId());
             profileMapper.deleteById(p.getProfileId());
         }
 

@@ -3,6 +3,7 @@ package com.mindsafe.api.controller;
 import com.mindsafe.common.exception.BizException;
 import com.mindsafe.api.security.JwtAuthenticationFilter.TenantContext;
 import com.mindsafe.service.device.DevicePreferenceService;
+import com.mindsafe.service.toc.TocDeviceService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -13,6 +14,7 @@ import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -24,6 +26,7 @@ import static org.mockito.Mockito.when;
 class TocPreferenceControllerTest {
 
     private DevicePreferenceService preferenceService;
+    private TocDeviceService tocDeviceService;
     private TocPreferenceController controller;
 
     private final UUID familyAccountId = UUID.randomUUID();
@@ -32,7 +35,8 @@ class TocPreferenceControllerTest {
     @BeforeEach
     void setUp() {
         preferenceService = mock(DevicePreferenceService.class);
-        controller = new TocPreferenceController(preferenceService);
+        tocDeviceService = mock(TocDeviceService.class);
+        controller = new TocPreferenceController(preferenceService, tocDeviceService);
         when(auth.getDetails()).thenReturn(new TenantContext(null, familyAccountId, "toc_parent"));
     }
 
@@ -63,5 +67,30 @@ class TocPreferenceControllerTest {
         assertThatThrownBy(() -> controller.set(auth, "K7M2P9XW4AQ", Map.of("volume", 150)))
                 .isInstanceOf(BizException.class)
                 .hasMessageContaining("0-100");
+    }
+
+    @Test
+    @DisplayName("set：设备不属于当前家庭 → 归属校验拒绝，不写入偏好（防跨家庭偏好投毒）")
+    void setCrossFamilyDeviceDenied() {
+        org.mockito.Mockito.doThrow(new BizException(com.mindsafe.common.dto.ErrorCode.FORBIDDEN, "该设备不属于当前家庭"))
+                .when(tocDeviceService).requireFamilyDevice(familyAccountId, "K7M2P9XW4AQ");
+
+        assertThatThrownBy(() -> controller.set(auth, "K7M2P9XW4AQ", Map.of("volume", 60)))
+                .isInstanceOf(BizException.class)
+                .hasMessageContaining("不属于当前家庭");
+        verify(preferenceService, org.mockito.Mockito.never())
+                .setPreferences(any(), any(), any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("get：设备不属于当前家庭 → 归属校验拒绝")
+    void getCrossFamilyDeviceDenied() {
+        org.mockito.Mockito.doThrow(new BizException(com.mindsafe.common.dto.ErrorCode.FORBIDDEN, "该设备不属于当前家庭"))
+                .when(tocDeviceService).requireFamilyDevice(familyAccountId, "K7M2P9XW4AQ");
+
+        assertThatThrownBy(() -> controller.get(auth, "K7M2P9XW4AQ"))
+                .isInstanceOf(BizException.class)
+                .hasMessageContaining("不属于当前家庭");
+        verify(preferenceService, org.mockito.Mockito.never()).getPreferences(any(), any());
     }
 }

@@ -28,6 +28,7 @@ class TocDeviceServiceTest {
     private DeviceService deviceService;
     private com.mindsafe.domain.mapper.DeviceMapper deviceMapper;
     private com.mindsafe.domain.mapper.DeviceBindingMapper bindingMapper;
+    private com.mindsafe.domain.mapper.TocChildProfileMapper childProfileMapper;
     private TocDeviceService service;
 
     private final UUID familyAccountId = UUID.randomUUID();
@@ -38,13 +39,18 @@ class TocDeviceServiceTest {
         deviceService = mock(DeviceService.class);
         deviceMapper = mock(com.mindsafe.domain.mapper.DeviceMapper.class);
         bindingMapper = mock(com.mindsafe.domain.mapper.DeviceBindingMapper.class);
-        service = new TocDeviceService(deviceService, bindingMapper, deviceMapper);
+        childProfileMapper = mock(com.mindsafe.domain.mapper.TocChildProfileMapper.class);
+        service = new TocDeviceService(deviceService, bindingMapper, deviceMapper, childProfileMapper);
     }
 
     @Test
-    @DisplayName("bind：委托 DeviceService 以 FAMILY 类型 + 家庭账号绑定")
+    @DisplayName("bind：委托 DeviceService 以 FAMILY 类型 + 家庭账号绑定（profileId 归属当前家庭）")
     void bindDelegatesWithFamilyType() {
         UUID profileId = UUID.randomUUID();
+        com.mindsafe.domain.entity.TocChildProfile profile = new com.mindsafe.domain.entity.TocChildProfile();
+        profile.setProfileId(profileId);
+        profile.setFamilyAccountId(familyAccountId);
+        when(childProfileMapper.selectById(profileId)).thenReturn(profile);
         when(deviceService.bind(deviceCode, DeviceBinding.BIND_TYPE_FAMILY, familyAccountId,
                 profileId, "123456", "acc-1"))
                 .thenReturn(Map.of("status", "ONLINE_BOUND"));
@@ -54,6 +60,23 @@ class TocDeviceServiceTest {
         assertThat(result.get("status")).isEqualTo("ONLINE_BOUND");
         verify(deviceService).bind(deviceCode, DeviceBinding.BIND_TYPE_FAMILY,
                 familyAccountId, profileId, "123456", "acc-1");
+    }
+
+    @Test
+    @DisplayName("bind：profileId 不属于当前家庭 → FORBIDDEN，不委托绑定")
+    void bindCrossFamilyProfileDenied() {
+        UUID profileId = UUID.randomUUID();
+        com.mindsafe.domain.entity.TocChildProfile other = new com.mindsafe.domain.entity.TocChildProfile();
+        other.setProfileId(profileId);
+        other.setFamilyAccountId(UUID.randomUUID());
+        when(childProfileMapper.selectById(profileId)).thenReturn(other);
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(
+                        () -> service.bind(familyAccountId, deviceCode, profileId, "123456", "acc-1"))
+                .isInstanceOf(com.mindsafe.common.exception.BizException.class)
+                .hasMessageContaining("不属于当前家庭");
+        org.mockito.Mockito.verify(deviceService, org.mockito.Mockito.never())
+                .bind(any(), any(), any(), any(), any(), any());
     }
 
     @Test

@@ -3,8 +3,10 @@ package com.mindsafe.service.toc;
 import com.mindsafe.common.dto.ErrorCode;
 import com.mindsafe.common.exception.BizException;
 import com.mindsafe.domain.entity.DeviceBinding;
+import com.mindsafe.domain.entity.TocChildProfile;
 import com.mindsafe.domain.mapper.DeviceBindingMapper;
 import com.mindsafe.domain.mapper.DeviceMapper;
+import com.mindsafe.domain.mapper.TocChildProfileMapper;
 import com.mindsafe.service.device.DeviceService;
 import org.springframework.stereotype.Service;
 
@@ -25,12 +27,14 @@ public class TocDeviceService {
     private final DeviceService deviceService;
     private final DeviceBindingMapper bindingMapper;
     private final DeviceMapper deviceMapper;
+    private final TocChildProfileMapper childProfileMapper;
 
     public TocDeviceService(DeviceService deviceService, DeviceBindingMapper bindingMapper,
-                            DeviceMapper deviceMapper) {
+                            DeviceMapper deviceMapper, TocChildProfileMapper childProfileMapper) {
         this.deviceService = deviceService;
         this.bindingMapper = bindingMapper;
         this.deviceMapper = deviceMapper;
+        this.childProfileMapper = childProfileMapper;
     }
 
     /** 发起绑定验证码会话（触发设备语音播报，TOC-003）。 */
@@ -43,13 +47,28 @@ public class TocDeviceService {
      */
     public Map<String, Object> bind(UUID familyAccountId, String deviceCode, UUID profileId,
                                     String code, String operator) {
+        // 归属校验：可选孩子档案必须属于当前家庭（防跨家庭默认孩子引用）
+        if (profileId != null) {
+            TocChildProfile profile = childProfileMapper.selectById(profileId);
+            if (profile == null || !familyAccountId.equals(profile.getFamilyAccountId())) {
+                throw new BizException(ErrorCode.FORBIDDEN, "孩子档案不属于当前家庭");
+            }
+        }
         return deviceService.bind(deviceCode, DeviceBinding.BIND_TYPE_FAMILY,
                 familyAccountId, profileId, code, operator);
     }
 
     /** 家庭解绑（TOC-003 解绑流程）。AD-004：校验设备属于该家庭后才允许解绑。 */
     public Map<String, Object> unbind(UUID familyAccountId, String deviceCode, String operator) {
-        // AD-004：校验设备 ∈ 该家庭 ACTIVE 绑定（先解析 deviceCode→deviceId）
+        requireFamilyDevice(familyAccountId, deviceCode);
+        return deviceService.unbind(deviceCode, operator);
+    }
+
+    /**
+     * 家庭设备归属校验（AD-004）：设备存在且与该家庭存在 ACTIVE FAMILY 绑定；
+     * 供解绑/偏好设置等家庭管理操作共用，防跨家庭越权。
+     */
+    public void requireFamilyDevice(UUID familyAccountId, String deviceCode) {
         com.mindsafe.domain.entity.Device device = deviceMapper.selectOne(
                 new com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<com.mindsafe.domain.entity.Device>()
                         .eq(com.mindsafe.domain.entity.Device::getDeviceCode, deviceCode)
@@ -66,7 +85,6 @@ public class TocDeviceService {
         if (count == 0) {
             throw new BizException(ErrorCode.FORBIDDEN, "该设备不属于当前家庭");
         }
-        return deviceService.unbind(deviceCode, operator);
     }
 
     /** 家庭设备列表（本人账号绑定，TOC-003/CFG-010 家庭视图）。 */
