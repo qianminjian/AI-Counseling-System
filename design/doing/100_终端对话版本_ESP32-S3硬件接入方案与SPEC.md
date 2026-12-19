@@ -1,7 +1,7 @@
 # doing/100 终端对话版本 · ESP32-S3 硬件接入方案与 SPEC（toC 家庭版）
 
 > 编号：DOC-129 | 创建：2026-12-15 | 修订：2026-12-15（**范围纠正：本项目终端为 toC 家庭版**——初稿误按 toB 校园终端设计，已整体重写）
-> 状态：🚧 已拍板（2026-12-15 项目负责人「按推荐执行」，D-01~D-08 全部按推荐方案）| 进度：Phase 1b 服务端（V50/TocChildIdentityService/TocDataEraser/DeviceDialogueController/DeviceService 扩展）+ parent-h5 修复 + 固件工程 `firmware/esp32-terminal/` 已落地并通过服务端单测/前端测试与类型检查；待 ESP-IDF 编译 + 真机 E2E + 全量回归（详见 TASK-TRACKER §三十七）
+> 状态：🚧 服务端发布就绪加固完成（2026-12-20，DOC-133 / TOC-UP-007）；硬件终端编程待办暂缓 doing/101 | 进度：Phase 1b 服务端（V50/TocChildIdentityService/TocDataEraser/DeviceDialogueController/DeviceService 扩展）+ parent-h5 修复 + 固件工程 `firmware/esp32-terminal/` 已落地并通过服务端单测/前端测试与类型检查；2026-12-20 完成 toC 服务端深度审计+12 类问题修复，远程增强模拟器 PASS=64（含 WAV voice/analyze 真实 ASR、多孩选择、续期防重放、隐私删除令牌失效/偏好清理）；待 ESP-IDF 编译 + 真机 E2E（详见 TASK-TRACKER §三十七、doing/101）
 > 定位：「终端对话版本」的**单一设计事实源**（开发期）——基于当前代码实态，定义 `LCKFB-SZPI-ESP32-S3-VA`（立创·实战派 ESP32-S3）在 **toC 家庭场景**（波波小伙伴家庭版）下从硬件点亮 → 服务端接入 → 固件开发 → 联调测试 → 发布的完整方案与 SPEC。
 > 关联：`doc/NST-HW-02_波波蛋_硬件落地实施方案.md`（硬件采购/组装/引脚）、`design/his/85_波波小伙伴toC家庭版_方案与SPEC.md`（toC 产品/家长端/隐私红线）、`design/his/84_无屏交互终端配置体系_方案与SPEC.md`（配网/绑定/设备域）、`design/frozen/89_toC数据链路依赖跟踪.md`（TOC-004/005 冻结根因 = toC 对话数据链路缺失）、`design/his/74_无屏交互终端多形态产品方案_方案与SPEC.md`、`design/frozen/73_实体机器人硬件适配方案_方案与SPEC.md` §九（固件 C 类归口/HMAC）、`design/09`（对话引擎与安全）、`design/04`（部署）。
 > 说明：按 `design-document-management` 规则，已冻结/归档文档不修改；与本文冲突处以本文为准（实施完成后合并回主文档再归档）。
@@ -215,8 +215,8 @@ ON CONFLICT (tenant_code) DO NOTHING;
 | 端点 | 方法 | 鉴权 | 说明 | 优先级 |
 |------|------|------|------|--------|
 | `/api/v1/device/dialogue/session` | POST JSON `{deviceCode, profileId?}` | `X-Device-Token` | **设备换取孩子会话身份**：校验设备 token → ACTIVE FAMILY 绑定 → 家庭账号 ACTIVE → 确定孩子（profileId 属于该家庭；未传则 `binding.student_id`；再不行且家庭仅 1 孩则取之，否则 400「请先在设备上选择孩子」）→ `ensureForProfile`（影子用户+同意，幂等）→ 签发 JWT（userId=profileId, userType=student, tenantId=TOC, 仅 access，2h）→ 审计 `TOC_DEVICE_LOGIN` → 返回 `{userId, displayName, accessToken, expiresInSeconds, profile}`。家庭账号禁用 → FORBIDDEN；无档案 → 400；跨家庭 profileId → FORBIDDEN | P0 新增 |
-| `/api/v1/device/report/renew` | POST JSON `{deviceCode, sn?}` + HMAC 头 | `deviceSecret` 签名（`X-Device-Timestamp/Nonce/Signature`） | 设备凭证续期：复用 `DeviceSecurityService.verifyRequestSignature`（±5min/常量时间），通过则 `issueCredentials` 轮换 `deviceToken/deviceSecret` 返回；解决 token 24h 过期失联 | P0 新增 |
-| `/api/v1/device/config/pull` | POST | 现有 | **响应扩展**：当设备绑定为 FAMILY 时新增 `children:[{profileId, nickname}]`（来自 `TocFamilyService.listProfiles(familyAccountId)`；不含 age/gender；空则 `[]`）与 `defaultProfileId`（binding.student_id）；`preferences` 现有字段不变 | P0 修改 |
+| `/api/v1/device/report/renew` | POST JSON `{deviceCode, sn?}` + HMAC 头 | `deviceSecret` 签名（`X-Device-Timestamp/Nonce/Signature`） | 设备凭证续期：复用 `DeviceSecurityService.verifyRequestSignature`（±5min/常量时间 + Redis 10min nonce 一次性防重放），通过则 `issueCredentials` 轮换 `deviceToken/deviceSecret` 返回；解决 token 24h 过期失联 | P0 新增 |
+| `/api/v1/device/config/pull` | POST | 现有 | **响应扩展**：仅当设备 `ONLINE_BOUND` 且存在 ACTIVE FAMILY 绑定时下发 `children:[{profileId, nickname}]`（来自 `TocFamilyService.listProfiles(familyAccountId)`；不含 age/gender；空则 `[]`）与 `defaultProfileId`（binding.student_id）；`preferences` 按 `deviceCode + 绑定家庭` 双条件读取（**2026-12-20 发布就绪加固**：解绑/隐私删除后不再返回残留偏好） | P0 修改 |
 | 现有 `/api/v1/voice/analyze`、`/api/v1/chat/sessions*`、`/api/v1/tts/synthesize`、`/api/v1/sessions/{id}/close`、`/api/v1/tts/personas` | — | 学生 accessToken（toC 签发）+ 现有 | 设备直接调用，**核心零改动** | 复用 |
 | 现有 `TocAuth/TocProfile/TocDevice/TocPreference/TocPrivacy` | — | `ROLE_TOC_PARENT` | 保持现状 + 扩展擦除/音色对齐/绑定码显示修复（§4.5/§4.6） | 修改 |
 | `POST /api/v1/voice/embedding`（原稿计划） | — | — | **toC P0 不需要**（无声纹登录）；删除出 P0 范围，P1 做家庭维度声纹时再评估 | — |
@@ -257,6 +257,13 @@ ON CONFLICT (tenant_code) DO NOTHING;
 - 调用点：`TocFamilyService.deleteProfile`（删除单孩全部数据）、`TocPrivacyService.deleteAllData`（遍历所有孩子后删除）、`TocProfileController.delete`（经 service 自动生效）。
 - 验证：单元/集成测试断言所有表行数为 0；保留审计 `TOC_DATA_DELETE`（tenant=null 既有模式）；同时确认设备 session 接口在账号禁用/档案删除后拒绝签发。
 - 隐私红线：家长端**不新增任何原始对话查看接口/页面**；TOC-004 成长报告只读摘要/算法提炼数据（若 D-08 解冻则另设计）。
+
+**2026-12-20 发布就绪加固补充（TOC-UP-007）**：
+- 擦除范围扩展：除上述 DB 表（含 `quality_scores`/`model_call_logs` 按 sessionId）外，同步清理 Redis 中该孩子的 `chat:memory:{TOC}:{sessionId}`、`session:state:{TOC}:{sessionId}`（含旧格式/暖场计数）、`usage:time`/`usage:warned`（当日/前日）、`toc:guardian-alert:{profileId}:{severity}` 去重键；Redis 异常仅告警不阻断 DB 擦除。
+- 凭证即时失效：`JwtAuthenticationFilter` 经 `TocAccountGuard` 校验——`toc_parent` 账号须 ACTIVE 且仅允许访问 `/api/v1/toc/**`、`/api/v1/auth/**`；TOC 租户 student token 须影子用户仍存在/ACTIVE/student；`/api/v1/auth/refresh` 对 DISABLED `toc_parent` 拒绝刷新（修复旧 refreshToken 绕过禁用态）。
+- 设备偏好：解绑（`TocDeviceService.unbind`）与隐私删除（`TocPrivacyService.deleteAllData`）清理 `device_preferences`；`config/pull` 偏好仅按当前 ACTIVE FAMILY 绑定家庭双条件下发（修复解绑/删除后匿名或下一家庭拉取旧偏好）。
+- 设备签名：`DeviceSecurityService.verifyRequestSignature` 增加 Redis nonce 10min 一次性消费（`device:nonce:{deviceCode}:{nonce}`，fail-open 仅告警）；`report/renew` 续期轮换 secret 叠加防重放。
+- 入参边界：`TocFamilyService` 校验昵称≤50 / 年龄 1-18 / 性别枚举 / 兴趣≤500；`DevicePreferenceService` 校验音色≤32 / 对话偏好≤64；`TocDeviceController.bind` 类型化请求体；TOC 控制器空请求体 400；`GlobalExceptionHandler` 406 不再落 500；`TocAuthService` 手机号格式校验 + 验证码 5 次失败锁定 + 并发重复注册转 400。
 
 ### 4.6 既有缺口修复（小改动，P0 一并处理）
 

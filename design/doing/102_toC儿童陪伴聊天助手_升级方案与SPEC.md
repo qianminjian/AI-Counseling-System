@@ -1,6 +1,6 @@
 # doing/102 toC 儿童陪伴聊天助手 · 升级方案与 SPEC
 
-> 创建：2026-12-19 | 状态：✅ Phase A + Phase B（服务端）已实施并部署远程 UAT 验证（2026-12-19） | 来源：项目负责人 2026-12-19 指令
+> 创建：2026-12-19 | 状态：✅ Phase A + Phase B（服务端）+ 发布就绪加固（2026-12-20，TOC-UP-007）已实施并部署远程 UAT 验证 | 来源：项目负责人 2026-12-19 / 2026-12-20 指令
 > 定位：toC 家庭版「波波小伙伴」从**显性心理陪伴/辅导助手**升级为**儿童陪伴聊天助手**（聊天/知识交流/故事儿歌等），
 > 在**不显性心理评估**的前提下，通过聊天过程收集信息 → 转化为心理/成长评估结果 → 分级处置与预警；
 > 输出内容面向儿童严格合规。**toB 校园版行为不变**（仅 `tenantId == TOC` 分支生效）。
@@ -119,7 +119,7 @@
 - 数据源（全部既有表，`tenant_id=TOC AND student_user_id/user_id=profileId`，系统作用域 + 显式条件）：
   - `risk_events`（近 7 天）：最高等级、各等级次数、类别；
   - `counseling_sessions`（近 14 天）：会话数、最高 risk snapshot、入场情绪；
-  - `message_summaries`（近 7 天，学生侧）：负面情绪占比、涉风险消息数；
+  - `message_summaries`（近 7 天，学生侧）：负面情绪占比、涉风险消息数（**发布就绪加固 2026-12-20**：TOC 的 `emotion_label` 仅取本轮有效语音情绪（置信度 > 0.6），缺省 `neutral`，不再复制会话入场情绪——避免设备端保守映射 `neutral→nervous` 时 5 条正常消息即误报 L2；toB 语义不变）；
   - `student_profiles`：emotion_baseline / resilience / social_graph / personality_traits（JSONB，缺失容忍）；
   - 不使用/不返回原始对话文本。
 - 等级规则（L0~L4，可解释）：
@@ -159,7 +159,7 @@
 | L4 | 既有 RED 硬短路安全文案 + 安全模式（escalated） | 家长端紧急预警 + 短信（谨慎措辞，含立即陪伴/专业支持/热线提示）+ 保持人工介入原则 | 安全红线不可弱化 |
 
 - 家长预警服务 `TocGuardianAlertService`：在 `ConversationRiskProcessor.persistRiskEvent` 风险事件落库后对 TOC 租户 ORANGE/RED 调用；
-  失败仅记告警日志，不阻断风险落库与安全回复；Redis 去重键 `toc:guardian-alert:{profileId}:{level}:{yyyyMMddHH}`（TTL 1h，fail-open）；
+  失败仅记告警日志，不阻断风险落库与安全回复；Redis 去重键 `toc:guardian-alert:{profileId}:{levelSeverity}`（TTL 1h 滚动窗口，fail-open；**发布就绪加固 2026-12-20**：原拼接 `yyyyMMddHH` 在整点边界 1 分钟内会重复发送，且发送失败仍占满 1h 静默丢预警；现改为滚动 1h 键，发送失败/档案缺失释放去重键供后续事件重试）；
   手机号来自 `toc_family_accounts.phone`（FieldEncryptionService 解密）；文案不含孩子原话/内部类别。
 - 既有 RED 硬短路/安全模式、ORANGE 风险编排锁定策略保持；toB 教师通知链路不变。
 
@@ -254,7 +254,7 @@
 - `TocAssessmentService` 响应新增 `trends`：
   - `weekly[]`：按 7 天分桶最近 4 周（时间正序），每桶 `weekStart/weekEnd/level/levelLabel/riskEvents/sessions/studentMessages/negativeRatio/maxRiskSnapshot`；
   - `monthly`：近 30 天同口径统计与等级；
-  - `comparison`：最近 7 天桶 vs 前 7 天桶：`currentLevel/previousLevel/direction(improving|worsening|stable|insufficient_data)/levelDelta/negativeRatioDelta/riskEventsDelta`；
+  - `comparison`：最近 7 天桶 vs 前 7 天桶：`currentLevel/previousLevel/direction(improving|worsening|stable|insufficient_data)/levelDelta/negativeRatioDelta/riskEventsDelta`；**发布就绪加固 2026-12-20**：同等级时按风险事件变化或负面占比变化（阈值 ±0.10）判定 worsening/improving，避免「情绪明显变差但未跨档」显示 stable；
   - `observationCount`：近 28 天观察条目数。
 - 等级规则与 §3.2 完全一致（确定性规则）；趋势/月报只返回计数、比例与等级，不返回任何原话、风险原类别细节或 PII。
 - `dimensions` 兼容既有结构；韧性维度兼容读取 `coping_skills` 映射（修复 Phase A 仅读 `coping_skills_used` 导致画像提炼后维度恒「待了解」的问题）。
@@ -313,7 +313,46 @@
 
 **过程中发现并修复的问题**：① 隐私删除后异步观察重建孤立画像（改画像缺失跳过 + afterCommit，清理孤立测试行并复测 0）；② Spring AI 默认 10s 读超时 + 观察 15s 超时导致提炼失败（改 60s 读超时 + 30s 观察超时，正常/风险会话观察均成功）；③ TOC 风险事件误走学校教师通知（改 TOC needsNotify=false）；④ 韧性维度未读 `coping_skills` 映射；⑤ 质量评估/擦除覆盖缺口均已修复并测试。
 
-**剩余（非本轮服务端范围）**：voice-service 镜像构建中；阿里云短信凭证/专用模板待提供；parent-h5 新趋势/周报展示待前端迭代；固件 mode 入口随 doing/101 暂缓；CI 首次 push 后两项非本轮环境/依赖失败见报告。
+**剩余（非本轮服务端范围）**：~~voice-service 镜像构建中~~ → **2026-12-20 已启动 healthy 并完成 `/voice/analyze` 真实 ASR/SER 验证**；阿里云短信凭证/专用模板待提供；parent-h5 新趋势/周报展示待前端迭代；固件 mode 入口随 doing/101 暂缓；CI 首次 push 后两项既有环境/依赖失败见报告。
+
+---
+
+## 四quinquies、发布就绪加固与多场景验证（2026-12-20，TOC-UP-007）
+
+> 来源：项目负责人 2026-12-20 指令（推送后深度分析 2C 整体方案与代码实现，全面测试分析、迭代完善服务端代码、多场景模拟测试，使 2C 具备正式发布测试条件并为硬件终端联调做准备）。本轮无 DB schema 变更、toB 行为不变（仅 TOC 分支/共享安全加固按租户区分）；详细报告见 `reports/toc-release-readiness-2026-12-20.md`。
+
+### 发现并修复的问题（均在当前轮次闭环）
+
+| # | 问题（实测/审计发现） | 修复 |
+|---|------------------------|------|
+| 1 | 隐私删除后家庭账号 DISABLED，但旧 refreshToken 仍可换新 accessToken，甚至可继续创建新孩子档案（实测复现） | `TocAccountGuard` + `AuthController.refresh` 对 `toc_parent` 校验账号 ACTIVE；`JwtAuthenticationFilter` 对 `toc_parent` 校验账号状态并仅允许 `/api/v1/toc/**`、`/api/v1/auth/**` 路径 |
+| 2 | 孩子档案/隐私删除后，已签发孩子 accessToken（2h）仍被视为已认证（实测旧 token 访问接口仍进入业务层，产生 500） | `JwtAuthenticationFilter` 对 TOC 租户 student token 校验影子用户存在/ACTIVE/userType=student；删除后立即 401 |
+| 3 | 隐私删除仅清 DB，Redis `chat:memory` 仍含对话原文、`session:state` 含会话个人信息（2h TTL）、usage/预警去重键残留（实测复现） | `TocDataEraser` 同步删除该孩子 session 的 chat memory/session state/nudge 键、当日/前日 usage 键与预警去重键（Redis 异常仅告警不阻断 DB 擦除） |
+| 4 | 隐私删除/解绑后 `device_preferences` 残留，匿名 `config/pull` 或下一家庭可拉到旧偏好（实测复现跨家庭泄漏） | `DevicePreferenceService.preferencesForPull` 改为 `deviceCode + ACTIVE 家庭` 双条件；`DeviceService.pullConfig` 仅在设备 `ONLINE_BOUND` 且存在 ACTIVE FAMILY 绑定时下发；`TocDeviceService.unbind` 与 `TocPrivacyService.deleteAllData` 清理偏好 |
+| 5 | TOC 输出安全事件（`output_filter`/`output_review`）仍触发学校教师通知，并会被成长观察计为 RED/ORANGE 导致孩子被误判 L3/L4 | `OutputSafetyReporterImpl` 对 TOC 输出安全事件 `needsNotify=false`（仅内部留痕）；`TocAssessmentService` 聚合排除 `detected_by in (output_filter, output_review)` 的系统事件 |
+| 6 | TOC 消息摘要把会话入场情绪复制到每条消息；设备端按保守策略把中性映射为 `nervous`（负面），5 条正常消息即可能触发成长观察 L2 负面占比误报 | `ConversationServiceImpl.resolveSummaryEmotionLabel`：TOC 仅采用本轮有效语音情绪（置信度>0.6），缺省 `neutral`；toB 保持会话情绪标签 |
+| 7 | 家长预警去重键按小时拼接导致整点边界可能 1 分钟内重复；短信发送失败仍占用去重键 1h 静默丢预警 | 去重键改为 `toc:guardian-alert:{profileId}:{severity}` 滚动 1h；发送失败/异常/档案缺失时释放去重键供后续重试 |
+| 8 | 设备 HMAC 签名校验未消费 nonce（LOG/ENFORCE 下 ±5min 内可重放） | `DeviceSecurityService` 使用 Redis `device:nonce:{deviceCode}:{nonce}` 10 分钟一次性缓存（Redis 异常 fail-open 并告警） |
+| 9 | 孩子档案/偏好入参无边界校验（超长昵称/兴趣/偏好、非法年龄/性别、空请求体等导致 DB 500 或静默清空） | `TocFamilyService` 校验昵称≤50、年龄 1-18、性别枚举、兴趣≤500、更新类型错误 400；`DevicePreferenceService` 校验音色≤32/对话偏好≤64；`TocDeviceController.bind` 改类型化 `BindRequest`；TOC 控制器空请求体显式 400；`GlobalExceptionHandler` 补 406 处理（不再 500） |
+| 10 | 验证码校验无失败次数限制、login/register 未校验手机号格式、并发重复注册唯一约束落 500 | `TocAuthService` 统一手机号校验；同一验证码失败 5 次锁定并失效；重复注册捕获 `DuplicateKeyException` 转 400 |
+| 11 | 成长观察同等级周对比只看等级差；社交维度风险类别大小写敏感；输出安全事件污染等级 | 同等级按风险/负面占比变化判定 direction；风险类别统一小写；评估聚合过滤输出安全事件 |
+| 12 | 解绑/隐私删除后 `pullConfig` 若存在残留 ACTIVE 绑定仍可能匿名下发 children | `pullConfig` 仅 `ONLINE_BOUND + ACTIVE FAMILY 绑定` 时下发 children/preferences |
+
+### 多场景验证结果（2026-12-20）
+
+- 本地后端全量单测：**2631 tests，0 failures / 0 errors / 0 skipped，BUILD SUCCESS**（新增 `TocAccountGuardTest` 及既有 Toc/Device/Auth/Assessment/Safety 测试扩展）。
+- 远程 UAT（https://yun.gxjugu.com，无 schema 变更，重建 backend healthy；`voice-service` 已启动 healthy，`ASR=dashscope + SER=emotion2vec+`）：
+  - 增强版 `tests/e2e/toc-device-sim.py --wav <16k_mono.wav>`：**PASS=64 FAIL=0**；新增覆盖：错误验证码/档案边界参数/偏好超长参数 400、多孩 `config/pull`（2 孩）与未传 profileId 要求选择、孩子 token 访问家长端点 403、家长 token 访问学生对话 401、续期错误签名/重放 401、隐私删除后旧家长/孩子 token 立即 401、旧 refreshToken 刷新 401、删除后 `config/pull` 无 children/无残留偏好；`voice/analyze` 真实 ASR 返回非空文本（text_len=13）+ emotion，TTS 音频 200、SSE 真实模型回复。
+  - 专项核验：隐私删除后 DB（users/profiles/sessions/risk/toc_profiles/active_accounts/device_preferences）相关计数 0，Redis `chat:memory`/`session:state`/`usage:time`/`toc:guardian-alert` 残留 0（仅 1 分钟以内 `ratelimit` 瞬态键自然过期）。
+  - UAT 遗留测试账号清理：通过修复后的隐私删除 API 清理 12 个历史 ACTIVE 合成测试账号（全部返回成功）；TOC 租户业务表计数清零。
+
+### 登记为剩余发布门禁（需负责人/后续决策，不在本轮擅自变更）
+
+- 真实阿里云短信凭证与专用预警模板（含法务复核告知/预警/非诊断口径，红线 #7）；远程 UAT 仍 `SMS_PROVIDER=logging`、`ENCRYPTION_ENABLED=false`（商业化前需评估开启加密与数据迁移方案）。
+- parent-h5 尚未展示新 `trends`/周报字段（服务端已提供接口/字段；本轮按服务端范围未改前端）。
+- CI 两项既有失败：`Backend Build & Test` 的 Schema Snapshot Gate 步骤 `postgresql-client-16` apt 包不可用（测试本身通过）；`Dependency Vulnerability Scan` 的 `voice-service` `torch 2.6.0` CVE-2026-24747（修复版本 2.10.0）。修复涉及 `.github/workflows/ci.yml`（红线 #2 需确认）与语音依赖大版本升级评估，未在本轮擅自改动。
+- 硬件终端 doing/101 暂缓：本轮已为联调准备稳定服务端契约（多孩选择、voice/analyze、续期防重放、签名 nonce 防重放、TTS/SSE、隐私删除、错误码 4xx/401 语义）；ESP-IDF 安装需负责人执行/授权（红线 #5）。
+- 设备首次上线自动注册的去中心化信任边界（`report/online` 无硬件证明，理论上可被抢先注册；真实硬件联调前建议评估 SN/设备码派生绑定或配对流程增强，涉及协议与固件设计，未擅自改协议）。
 
 ---
 
