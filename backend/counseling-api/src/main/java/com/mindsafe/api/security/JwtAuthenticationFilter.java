@@ -1,7 +1,10 @@
 package com.mindsafe.api.security;
 
 import com.mindsafe.common.tenant.TenantContextHolder;
+import com.mindsafe.common.tenant.TocTenant;
+import com.mindsafe.domain.entity.User;
 import com.mindsafe.service.auth.TokenBlacklistService;
+import com.mindsafe.service.toc.TocAccountGuard;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -24,11 +27,15 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
     private final JwtTokenProvider jwtTokenProvider;
     private final TokenBlacklistService blacklistService;
+    /** toC 家庭账号/孩子影子用户状态守卫（发布就绪加固：禁用/删除后凭证立即失效） */
+    private final TocAccountGuard tocAccountGuard;
 
     public JwtAuthenticationFilter(JwtTokenProvider jwtTokenProvider,
-                                   TokenBlacklistService blacklistService) {
+                                   TokenBlacklistService blacklistService,
+                                   TocAccountGuard tocAccountGuard) {
         this.jwtTokenProvider = jwtTokenProvider;
         this.blacklistService = blacklistService;
+        this.tocAccountGuard = tocAccountGuard;
     }
 
     @Override
@@ -65,7 +72,8 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             }
             // doing/92 R-016：tokenType 枚举化（未知类型 tokenType=null → 非 ACCESS 拒绝）
             if (parsed != null && parsed.tokenType() == TokenType.ACCESS
-                    && !blacklistService.isBlacklisted(parsed.tokenId())) {
+                    && !blacklistService.isBlacklisted(parsed.tokenId())
+                    && isTocPrincipalActive(parsed, request.getRequestURI())) {
                 UUID userId = parsed.userId();
                 String userType = parsed.userType();
                 UUID tenantId = parsed.tenantId();
@@ -85,6 +93,37 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             // 请求结束务必清除，防止线程池复用时串租户
             TenantContextHolder.clear();
         }
+    }
+
+    /**
+     * toC 主体状态校验：家庭账号须 ACTIVE；TOC 租户学生须影子用户仍存在且 ACTIVE。
+     * 非 toC 身份直接放行（toB 零影响）。
+     */
+    private boolean isTocPrincipalActive(JwtTokenProvider.ParsedToken parsed, String requestUri) {
+        if (parsed == null) {
+            return false;
+        }
+        String userType = parsed.userType();
+        if (TocAccountGuard.USER_TYPE_TOC_PARENT.equalsIgnoreCase(userType)) {
+            if (tocAccountGuard == null || !tocAccountGuard.isActiveFamilyAccount(parsed.userId())) {
+                return false;
+            }
+            // toC 家长凭证仅用于 /api/v1/toc/** 与 /api/v1/auth/**（刷新/登出），
+            // 防止以 parent token 误入学生对话/日记等端点（tenantId=null 触发 500 或越权写入）。
+            return isTocParentAllowedPath(requestUri);
+        }
+        if (TocTenant.TENANT_ID.equals(parsed.tenantId())
+                && User.USER_TYPE_STUDENT.equalsIgnoreCase(userType)) {
+            return tocAccountGuard != null && tocAccountGuard.isActiveChildUser(parsed.userId());
+        }
+        return true;
+    }
+
+    private static boolean isTocParentAllowedPath(String requestUri) {
+        if (requestUri == null) {
+            return false;
+        }
+        return requestUri.startsWith("/api/v1/toc/") || requestUri.startsWith("/api/v1/auth/");
     }
 
     private String extractToken(HttpServletRequest request) {

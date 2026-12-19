@@ -24,6 +24,7 @@ import com.mindsafe.service.auth.PasswordPolicyService;
 import com.mindsafe.service.auth.TokenBlacklistService;
 import com.mindsafe.service.audit.AuditLogService;
 import com.mindsafe.service.consent.GuardianConsentService;
+import com.mindsafe.service.toc.TocAccountGuard;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
@@ -64,6 +65,8 @@ public class AuthController {
     private final AuthUserService authUserService;
     /** S-001（doing/93）：登录编排单点（固定顺序 + 签发/门禁统一） */
     private final LoginOrchestrator loginOrchestrator;
+    /** toC 家庭账号状态守卫（隐私删除后禁用账号不得再刷新令牌） */
+    private final TocAccountGuard tocAccountGuard;
 
     public AuthController(JwtTokenProvider jwtTokenProvider,
                           BusinessAuthProvider businessAuthProvider,
@@ -74,7 +77,8 @@ public class AuthController {
                           GuardianConsentService guardianConsentService,
                           TokenBlacklistService tokenBlacklistService,
                           AuthUserService authUserService,
-                          LoginOrchestrator loginOrchestrator) {
+                          LoginOrchestrator loginOrchestrator,
+                          TocAccountGuard tocAccountGuard) {
         this.jwtTokenProvider = jwtTokenProvider;
         this.businessAuthProvider = businessAuthProvider;
         this.trialAuthStrategy = trialAuthStrategy;
@@ -85,6 +89,7 @@ public class AuthController {
         this.tokenBlacklistService = tokenBlacklistService;
         this.authUserService = authUserService;
         this.loginOrchestrator = loginOrchestrator;
+        this.tocAccountGuard = tocAccountGuard;
     }
 
     /**
@@ -285,6 +290,13 @@ public class AuthController {
         UUID userId = parsed.userId();
         String userType = parsed.userType();
         UUID tenantId = parsed.tenantId();
+
+        // 发布就绪加固（2026-12-20）：toC 家长账号已 DISABLED（隐私删除）时拒绝刷新，
+        // 防止旧 refreshToken 绕过禁用态换取新 accessToken；toB 刷新语义不变。
+        if (TocAccountGuard.USER_TYPE_TOC_PARENT.equalsIgnoreCase(userType)
+                && (tocAccountGuard == null || !tocAccountGuard.isActiveFamilyAccount(userId))) {
+            throw new BizException(ErrorCode.UNAUTHORIZED, "账号已禁用或不存在，请重新注册或联系支持");
+        }
 
         // 签发新双 token
         String newAccess = businessAuthProvider.issueAccessToken(userId, userType, tenantId);

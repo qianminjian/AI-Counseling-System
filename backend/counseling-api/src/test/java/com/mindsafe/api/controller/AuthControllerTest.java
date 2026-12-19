@@ -32,6 +32,7 @@ import com.mindsafe.service.auth.PasswordPolicyService;
 import com.mindsafe.service.auth.TenantAccessGuard;
 import com.mindsafe.service.auth.TokenBlacklistService;
 import com.mindsafe.service.auth.TrialAuthService;
+import com.mindsafe.service.toc.TocAccountGuard;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -86,6 +87,7 @@ class AuthControllerTest {
     private TokenBlacklistService tokenBlacklistService;
     private TenantAccessGuard tenantAccessGuard;
     private LoginOrchestrator loginOrchestrator;
+    private TocAccountGuard tocAccountGuard;
     private AuthController controller;
 
     private final UUID tenantId = UUID.randomUUID();
@@ -113,12 +115,13 @@ class AuthControllerTest {
         businessAuthProvider = mock(com.mindsafe.api.security.BusinessAuthProvider.class);
         tenantAccessGuard = mock(TenantAccessGuard.class);
         loginOrchestrator = mock(LoginOrchestrator.class);
+        tocAccountGuard = mock(TocAccountGuard.class);
 
         controller = new AuthController(jwtTokenProvider,
                 businessAuthProvider,
                 trialAuthStrategy, trialAuthService, auditLogService, lockoutService,
                 guardianConsentService, tokenBlacklistService,
-                authUserService, loginOrchestrator);
+                authUserService, loginOrchestrator, tocAccountGuard);
     }
 
     @AfterEach
@@ -515,6 +518,40 @@ class AuthControllerTest {
         assertEquals("new-access", resp.data().get("token"));
         assertEquals("new-refresh", resp.data().get("refreshToken"));
         verify(tokenBlacklistService).blacklist(REFRESH_JTI, 3600000L);
+    }
+
+    @Test
+    @DisplayName("refresh：toC 家长账号已禁用（隐私删除）→ UNAUTHORIZED，不签发新 token")
+    void refresh_tocDisabledAccountRejected() {
+        UUID accountId = UUID.randomUUID();
+        when(jwtTokenProvider.parseOrNull(REFRESH_TOKEN)).thenReturn(
+                new JwtTokenProvider.ParsedToken(REFRESH_JTI, accountId, "toc_parent", null, TokenType.REFRESH));
+        when(tokenBlacklistService.isBlacklisted(REFRESH_JTI)).thenReturn(false);
+        when(tocAccountGuard.isActiveFamilyAccount(accountId)).thenReturn(false);
+
+        assertThatThrownBy(() -> controller.refresh(new RefreshRequest(REFRESH_TOKEN)))
+                .isExactlyInstanceOf(BizException.class)
+                .extracting("code")
+                .isEqualTo(ErrorCode.UNAUTHORIZED.code());
+        verify(businessAuthProvider, never()).issueAccessToken(any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("refresh：toC 家长账号 ACTIVE → 正常签发新双 token")
+    void refresh_tocActiveAccountIssued() {
+        UUID accountId = UUID.randomUUID();
+        when(jwtTokenProvider.parseOrNull(REFRESH_TOKEN)).thenReturn(
+                new JwtTokenProvider.ParsedToken(REFRESH_JTI, accountId, "toc_parent", null, TokenType.REFRESH));
+        when(tokenBlacklistService.isBlacklisted(REFRESH_JTI)).thenReturn(false);
+        when(tocAccountGuard.isActiveFamilyAccount(accountId)).thenReturn(true);
+        when(jwtTokenProvider.getRemainingMs(REFRESH_TOKEN)).thenReturn(3600000L);
+        when(businessAuthProvider.issueAccessToken(accountId, "toc_parent", null)).thenReturn("toc-new-access");
+        when(businessAuthProvider.issueRefreshToken(accountId, "toc_parent", null)).thenReturn("toc-new-refresh");
+
+        ApiResponse<Map<String, String>> resp = controller.refresh(new RefreshRequest(REFRESH_TOKEN));
+
+        assertThat(resp.data().get("token")).isEqualTo("toc-new-access");
+        verify(tocAccountGuard).isActiveFamilyAccount(accountId);
     }
 
     // ===== logout =====

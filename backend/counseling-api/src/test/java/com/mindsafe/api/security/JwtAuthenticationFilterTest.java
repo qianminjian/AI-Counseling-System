@@ -1,6 +1,8 @@
 package com.mindsafe.api.security;
 
+import com.mindsafe.common.tenant.TocTenant;
 import com.mindsafe.service.auth.TokenBlacklistService;
+import com.mindsafe.service.toc.TocAccountGuard;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -26,6 +28,7 @@ class JwtAuthenticationFilterTest {
 
     private JwtTokenProvider jwtTokenProvider;
     private TokenBlacklistService blacklistService;
+    private TocAccountGuard tocAccountGuard;
     private JwtAuthenticationFilter filter;
     private HttpServletRequest request;
     private HttpServletResponse response;
@@ -35,7 +38,8 @@ class JwtAuthenticationFilterTest {
     void setUp() {
         jwtTokenProvider = mock(JwtTokenProvider.class);
         blacklistService = mock(TokenBlacklistService.class);
-        filter = new JwtAuthenticationFilter(jwtTokenProvider, blacklistService);
+        tocAccountGuard = mock(TocAccountGuard.class);
+        filter = new JwtAuthenticationFilter(jwtTokenProvider, blacklistService, tocAccountGuard);
         request = mock(HttpServletRequest.class);
         response = mock(HttpServletResponse.class);
         filterChain = mock(FilterChain.class);
@@ -101,6 +105,95 @@ class JwtAuthenticationFilterTest {
         assertThat(auth.getAuthorities()).extracting("authority").containsExactly("ROLE_STUDENT");
         assertThat(auth.getDetails()).isInstanceOf(JwtAuthenticationFilter.TenantContext.class);
         verify(filterChain).doFilter(request, response);
+    }
+
+    @Test
+    @DisplayName("toC 家长 token：家庭账号已禁用（隐私删除）→ 不建立认证（401）")
+    void disabledTocParentTokenNoAuth() throws Exception {
+        UUID userId = UUID.randomUUID();
+        when(request.getHeader("Authorization")).thenReturn("Bearer toc-parent-token");
+        when(jwtTokenProvider.isPlatformToken("toc-parent-token")).thenReturn(false);
+        when(jwtTokenProvider.parseOnce("toc-parent-token"))
+                .thenReturn(new JwtTokenProvider.ParsedToken("tid-toc-p", userId, "toc_parent", null, TokenType.ACCESS));
+        when(blacklistService.isBlacklisted("tid-toc-p")).thenReturn(false);
+        when(tocAccountGuard.isActiveFamilyAccount(userId)).thenReturn(false);
+
+        filter.doFilter(request, response, filterChain);
+
+        assertThat(SecurityContextHolder.getContext().getAuthentication()).isNull();
+        verify(filterChain).doFilter(request, response);
+    }
+
+    @Test
+    @DisplayName("toC 家长 token：访问学生端路径被拒绝（仅允许 /api/v1/toc/** 与 /api/v1/auth/**）")
+    void tocParentTokenBlockedOnStudentPath() throws Exception {
+        UUID userId = UUID.randomUUID();
+        when(request.getHeader("Authorization")).thenReturn("Bearer toc-parent-token");
+        when(request.getRequestURI()).thenReturn("/api/v1/chat/sessions");
+        when(jwtTokenProvider.isPlatformToken("toc-parent-token")).thenReturn(false);
+        when(jwtTokenProvider.parseOnce("toc-parent-token"))
+                .thenReturn(new JwtTokenProvider.ParsedToken("tid-toc-p2", userId, "toc_parent", null, TokenType.ACCESS));
+        when(blacklistService.isBlacklisted("tid-toc-p2")).thenReturn(false);
+        when(tocAccountGuard.isActiveFamilyAccount(userId)).thenReturn(true);
+
+        filter.doFilter(request, response, filterChain);
+
+        assertThat(SecurityContextHolder.getContext().getAuthentication()).isNull();
+    }
+
+    @Test
+    @DisplayName("toC 家长 token：访问 /api/v1/toc/** 正常建立认证")
+    void tocParentTokenAllowedOnTocPath() throws Exception {
+        UUID userId = UUID.randomUUID();
+        when(request.getHeader("Authorization")).thenReturn("Bearer toc-parent-token");
+        when(request.getRequestURI()).thenReturn("/api/v1/toc/profiles");
+        when(jwtTokenProvider.isPlatformToken("toc-parent-token")).thenReturn(false);
+        when(jwtTokenProvider.parseOnce("toc-parent-token"))
+                .thenReturn(new JwtTokenProvider.ParsedToken("tid-toc-p3", userId, "toc_parent", null, TokenType.ACCESS));
+        when(blacklistService.isBlacklisted("tid-toc-p3")).thenReturn(false);
+        when(tocAccountGuard.isActiveFamilyAccount(userId)).thenReturn(true);
+
+        filter.doFilter(request, response, filterChain);
+
+        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        assertThat(auth).isNotNull();
+        assertThat(auth.getAuthorities()).extracting("authority").containsExactly("ROLE_TOC_PARENT");
+    }
+
+    @Test
+    @DisplayName("toC 孩子 token：影子用户已删除（隐私删除）→ 不建立认证（401）")
+    void deletedTocChildTokenNoAuth() throws Exception {
+        UUID userId = UUID.randomUUID();
+        when(request.getHeader("Authorization")).thenReturn("Bearer toc-child-token");
+        when(jwtTokenProvider.isPlatformToken("toc-child-token")).thenReturn(false);
+        when(jwtTokenProvider.parseOnce("toc-child-token"))
+                .thenReturn(new JwtTokenProvider.ParsedToken("tid-toc-c", userId, "student", TocTenant.TENANT_ID, TokenType.ACCESS));
+        when(blacklistService.isBlacklisted("tid-toc-c")).thenReturn(false);
+        when(tocAccountGuard.isActiveChildUser(userId)).thenReturn(false);
+
+        filter.doFilter(request, response, filterChain);
+
+        assertThat(SecurityContextHolder.getContext().getAuthentication()).isNull();
+        verify(filterChain).doFilter(request, response);
+    }
+
+    @Test
+    @DisplayName("toC 活跃主体 token：状态守卫通过后正常建立认证")
+    void activeTocChildTokenBuildsAuth() throws Exception {
+        UUID userId = UUID.randomUUID();
+        when(request.getHeader("Authorization")).thenReturn("Bearer toc-child-ok");
+        when(jwtTokenProvider.isPlatformToken("toc-child-ok")).thenReturn(false);
+        when(jwtTokenProvider.parseOnce("toc-child-ok"))
+                .thenReturn(new JwtTokenProvider.ParsedToken("tid-toc-ok", userId, "student", TocTenant.TENANT_ID, TokenType.ACCESS));
+        when(blacklistService.isBlacklisted("tid-toc-ok")).thenReturn(false);
+        when(tocAccountGuard.isActiveChildUser(userId)).thenReturn(true);
+
+        filter.doFilter(request, response, filterChain);
+
+        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        assertThat(auth).isNotNull();
+        assertThat(auth.getAuthorities()).extracting("authority").containsExactly("ROLE_STUDENT");
+        verify(tocAccountGuard).isActiveChildUser(userId);
     }
 
     @Test
