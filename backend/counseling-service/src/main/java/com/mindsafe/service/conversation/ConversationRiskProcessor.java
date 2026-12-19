@@ -10,6 +10,7 @@ import com.mindsafe.common.dto.risk.RiskDetectionResult;
 import com.mindsafe.common.enums.RiskLevel;
 import com.mindsafe.domain.entity.RiskEvent;
 import com.mindsafe.service.risk.RiskEventWriter;
+import com.mindsafe.service.toc.TocGuardianAlertService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -42,19 +43,23 @@ public class ConversationRiskProcessor {
     private final RiskEventWriter riskEventWriter;
     /** S-013（doing/93）：风险词典可注入组件 */
     private final RiskKeywordRegistry riskKeywords;
+    /** doing/102：toC 家长分级预警（仅 TOC 租户 ORANGE/RED 触发；内部 fail-safe，不阻断风险落库） */
+    private final TocGuardianAlertService tocGuardianAlertService;
 
     public ConversationRiskProcessor(RiskDetectorService riskDetectorService,
                                      SemanticRiskClassifier semanticRiskClassifier,
                                      RiskScoreCalculator riskScoreCalculator,
                                      ObjectMapper objectMapper,
                                      RiskEventWriter riskEventWriter,
-                                     RiskKeywordRegistry riskKeywords) {
+                                     RiskKeywordRegistry riskKeywords,
+                                     TocGuardianAlertService tocGuardianAlertService) {
         this.riskDetectorService = riskDetectorService;
         this.semanticRiskClassifier = semanticRiskClassifier;
         this.riskScoreCalculator = riskScoreCalculator;
         this.objectMapper = objectMapper;
         this.riskEventWriter = riskEventWriter;
         this.riskKeywords = riskKeywords;
+        this.tocGuardianAlertService = tocGuardianAlertService;
     }
 
     /**
@@ -194,6 +199,16 @@ public class ConversationRiskProcessor {
             riskEventWriter.write(event, true);
             log.info("风险事件已持久化: riskEventId={}, level={}, score={}",
                     event.getRiskEventId(), riskResult.level(), scoreResult.score());
+            // doing/102：toC 家庭版 ORANGE/RED 家长分级预警（服务内部 fail-safe，不影响风险落库/安全回复）
+            if (tocGuardianAlertService != null) {
+                try {
+                    tocGuardianAlertService.notifyRisk(session.getTenantId(), session.getStudentUserId(),
+                            riskResult.level(), riskResult.category());
+                } catch (Exception alertEx) {
+                    log.warn("toC 家长分级预警调用异常（已忽略）: riskEventId={}, err={}",
+                            event.getRiskEventId(), alertEx.getMessage());
+                }
+            }
         } catch (Exception e) {
             log.error("风险事件持久化失败(fail-fast 上抛): sessionId={}, level={}",
                     session.getSessionId(), riskResult.level(), e);

@@ -1,0 +1,174 @@
+package com.mindsafe.service.toc;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.mindsafe.ai.safety.CrisisHotlineProvider;
+import com.mindsafe.domain.entity.CounselingSession;
+import com.mindsafe.domain.entity.MessageSummary;
+import com.mindsafe.domain.entity.RiskEvent;
+import com.mindsafe.domain.entity.StudentProfile;
+import com.mindsafe.domain.mapper.CounselingSessionMapper;
+import com.mindsafe.domain.mapper.MessageSummaryMapper;
+import com.mindsafe.domain.mapper.RiskEventMapper;
+import com.mindsafe.domain.mapper.StudentProfileMapper;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
+
+/**
+ * TocAssessmentService 测试（doing/102 §3.2）：成长观察等级 L0~L4、维度摘要、预警与建议。
+ */
+class TocAssessmentServiceTest {
+
+    private RiskEventMapper riskEventMapper;
+    private CounselingSessionMapper sessionMapper;
+    private MessageSummaryMapper messageSummaryMapper;
+    private StudentProfileMapper profileMapper;
+    private TocAssessmentService service;
+
+    private final UUID profileId = UUID.randomUUID();
+
+    @BeforeEach
+    void setUp() {
+        riskEventMapper = mock(RiskEventMapper.class);
+        sessionMapper = mock(CounselingSessionMapper.class);
+        messageSummaryMapper = mock(MessageSummaryMapper.class);
+        profileMapper = mock(StudentProfileMapper.class);
+        when(riskEventMapper.selectList(any())).thenReturn(List.of());
+        when(sessionMapper.selectList(any())).thenReturn(List.of());
+        when(messageSummaryMapper.selectList(any())).thenReturn(List.of());
+        when(profileMapper.selectOne(any())).thenReturn(null);
+        service = new TocAssessmentService(riskEventMapper, sessionMapper, messageSummaryMapper,
+                profileMapper, new CrisisHotlineProvider("400-161-9995"), new ObjectMapper());
+    }
+
+    private RiskEvent risk(int level, String type) {
+        RiskEvent e = new RiskEvent();
+        e.setRiskLevel(level);
+        e.setRiskType(type);
+        e.setDetectedAt(Instant.now());
+        return e;
+    }
+
+    private MessageSummary msg(String emotion) {
+        MessageSummary m = new MessageSummary();
+        m.setEmotionLabel(emotion);
+        m.setRiskLevel(0);
+        m.setCreatedAt(Instant.now());
+        return m;
+    }
+
+    @Test
+    @DisplayName("无数据新档案 → L0 平稳成长，五个维度 + 免责声明，无预警")
+    @SuppressWarnings("unchecked")
+    void levelL0_noData() {
+        Map<String, Object> result = service.assess(profileId, "小明");
+
+        assertThat(result.get("level")).isEqualTo("L0");
+        assertThat(result.get("levelLabel")).isEqualTo("平稳成长");
+        assertThat((List<Map<String, Object>>) result.get("dimensions")).hasSize(5);
+        assertThat((List<?>) result.get("alerts")).isEmpty();
+        assertThat((String) result.get("disclaimer")).contains("非医疗诊断");
+        assertThat((String) result.get("disclaimer")).contains("不能替代专业评估");
+        assertThat((String) result.get("summary")).contains("小明");
+    }
+
+    @Test
+    @DisplayName("存在 RED 风险事件 → L4 紧急关注 + 立即行动建议 + 热线提示")
+    @SuppressWarnings("unchecked")
+    void levelL4_redRisk() {
+        when(riskEventMapper.selectList(any())).thenReturn(List.of(risk(3, "self_harm")));
+
+        Map<String, Object> result = service.assess(profileId, "小明");
+
+        assertThat(result.get("level")).isEqualTo("L4");
+        assertThat(result.get("levelLabel")).isEqualTo("紧急关注");
+        List<Map<String, Object>> alerts = (List<Map<String, Object>>) result.get("alerts");
+        assertThat(alerts).isNotEmpty();
+        assertThat((String) alerts.get(0).get("level")).isEqualTo("L4");
+        assertThat((String) alerts.get(0).get("message")).contains("400-161-9995");
+        List<String> suggestions = (List<String>) result.get("suggestions");
+        assertThat(suggestions).anyMatch(s -> s.contains("立即陪伴"));
+        // 响应中不包含原始对话字段
+        assertThat(result).doesNotContainKeys("transcript", "rawContent", "messages");
+    }
+
+    @Test
+    @DisplayName("存在 ORANGE 风险事件 → L3 需要重视")
+    void levelL3_orangeRisk() {
+        when(riskEventMapper.selectList(any())).thenReturn(List.of(risk(2, "academic_stress")));
+
+        Map<String, Object> result = service.assess(profileId, "小红");
+
+        assertThat(result.get("level")).isEqualTo("L3");
+        assertThat(result.get("levelLabel")).isEqualTo("需要重视");
+    }
+
+    @Test
+    @DisplayName("近 7 天 5 条学生摘要 4 条负面 → L2 建议关注（无风险事件也可触发）")
+    void levelL2_negativeEmotionRatio() {
+        List<MessageSummary> messages = new ArrayList<>();
+        messages.add(msg("sad"));
+        messages.add(msg("sad"));
+        messages.add(msg("nervous"));
+        messages.add(msg("fearful"));
+        messages.add(msg("happy"));
+        when(messageSummaryMapper.selectList(any())).thenReturn(messages);
+
+        Map<String, Object> result = service.assess(profileId, "小红");
+
+        assertThat(result.get("level")).isEqualTo("L2");
+        assertThat(result.get("levelLabel")).isEqualTo("建议关注");
+        Map<String, Object> stats = (Map<String, Object>) result.get("stats");
+        assertThat(stats.get("studentMessages7d")).isEqualTo(5);
+        assertThat(stats.get("negativeMessageRatio")).isEqualTo(0.8);
+    }
+
+    @Test
+    @DisplayName("单条 YELLOW 风险事件 → L1 轻松关注")
+    void levelL1_yellowRisk() {
+        when(riskEventMapper.selectList(any())).thenReturn(List.of(risk(1, "peer_conflict")));
+
+        Map<String, Object> result = service.assess(profileId, "小刚");
+
+        assertThat(result.get("level")).isEqualTo("L1");
+        assertThat(result.get("levelLabel")).isEqualTo("轻松关注");
+    }
+
+    @Test
+    @DisplayName("画像兴趣/求助信号 → 维度摘要使用统计与泛化兴趣（无原文）")
+    @SuppressWarnings("unchecked")
+    void dimensionsUseProfileSummary() {
+        StudentProfile profile = new StudentProfile();
+        profile.setPersonalityTraits("{\"dominant_interests\":[\"恐龙\",\"画画\"]}");
+        profile.setSocialGraph("{\"help_seeking\":0.8}");
+        profile.setResilience("{\"self_efficacy\":0.7,\"coping_skills_used\":[\"deep_breathing\"]}");
+        when(profileMapper.selectOne(any())).thenReturn(profile);
+
+        Map<String, Object> result = service.assess(profileId, "小明");
+        List<Map<String, Object>> dims = (List<Map<String, Object>>) result.get("dimensions");
+
+        assertThat(dims).anySatisfy(d -> {
+            assertThat(d.get("key")).isEqualTo("interests");
+            assertThat((String) d.get("detail")).contains("恐龙").contains("画画");
+        });
+        assertThat(dims).anySatisfy(d -> {
+            assertThat(d.get("key")).isEqualTo("social");
+            assertThat(d.get("status")).isEqualTo("愿意表达");
+        });
+        assertThat(dims).anySatisfy(d -> {
+            assertThat(d.get("key")).isEqualTo("resilience");
+            assertThat(d.get("status")).isEqualTo("有力量");
+        });
+    }
+}

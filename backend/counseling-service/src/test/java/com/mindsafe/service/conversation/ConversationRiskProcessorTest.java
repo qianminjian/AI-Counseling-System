@@ -55,7 +55,7 @@ class ConversationRiskProcessorTest {
 
         processor = new ConversationRiskProcessor(
                 riskDetectorService, semanticRiskClassifier, riskScoreCalculator,
-                new ObjectMapper(), riskEventWriter, new RiskKeywordRegistry());
+                new ObjectMapper(), riskEventWriter, new RiskKeywordRegistry(), null);
 
         // 默认评分结果
         when(riskScoreCalculator.calculate(any()))
@@ -284,6 +284,26 @@ class ConversationRiskProcessorTest {
 
             org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class,
                     () -> processor.persistRiskEvent(session, risk));
+        }
+
+        @Test
+        @DisplayName("doing/102：toC 风险持久化后委托家长分级预警（ORANGE/RED）")
+        void notifiesTocGuardianAlert() {
+            com.mindsafe.service.toc.TocGuardianAlertService alertService =
+                    mock(com.mindsafe.service.toc.TocGuardianAlertService.class);
+            ConversationRiskProcessor withAlert = new ConversationRiskProcessor(
+                    riskDetectorService, semanticRiskClassifier, riskScoreCalculator,
+                    new ObjectMapper(), riskEventWriter, new RiskKeywordRegistry(), alertService);
+            UUID tenantId = UUID.randomUUID();
+            UUID studentId = UUID.randomUUID();
+            SessionState session = new SessionState(
+                    UUID.randomUUID(), tenantId, studentId, "sad", "device", "male", null, 4);
+            RiskDetectionResult risk = new RiskDetectionResult(
+                    RiskLevel.ORANGE, "bullying", List.of("被打"), 60, false, "建议关注");
+
+            withAlert.persistRiskEvent(session, risk);
+
+            verify(alertService).notifyRisk(eq(tenantId), eq(studentId), eq(RiskLevel.ORANGE), eq("bullying"));
         }
 
         @Test
