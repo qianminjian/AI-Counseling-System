@@ -26,7 +26,7 @@
 > **doing/88 审计问题清单生成并归档（2026-08-11，main 线同号异题；生成 ac471b9，归档 DOC-111）**：全项目深度审计（独立 agent 五维度，总体 7.9/10）P1×2/P2×5/P3×4 全部闭环（commit feed6c8 + code-review 追加 P0-1/P1-1/P2-1~2/P3-1~4 一并修复）；最终态并入 03 §5.2（IGNORE_TABLES 16 表实态，AUDIT-DEEP-004）；文件归档 design/his/88_全项目深度审计问题清单.md；ticket 见 TASK-TRACKER §三十五 AUDIT-DEEP-001~011；doing 区剩 87/89。
 > **冻结区**：`design/frozen/`（34、38-43、58-62、73、87、88、**89**、**90**、**91**、**92**、**93** 号，远期任务，触发条件未到不实施、不合并；**89 = toC 数据链路依赖跟踪（DOC-105，TOC-004/005 归口）；90 = 声纹向量化独立专题（DOC-112，P-003 冻结移交）；91 = 平台表 schema 边界独立专题（DOC-114，Q-003/007 冻结移交）；92 = 前端 DTO 生成器管线独立专题（doing/92 R-006 冻结移交）；93 = 学校初始化写路径收敛独立专题（doing/92 R-027 冻结移交）**）。
 >
-> **2026-12-19 更新（DOC-130/131）**：进行中区含 doing/100（DOC-129 终端对话版本 ESP32-S3）、doing/101（DOC-130 硬件终端后续实施待办与执行手册，⏸️ 暂缓）、doing/102（DOC-131 toC 儿童陪伴聊天助手升级方案与 SPEC，Phase A 已实施并远程 UAT 验证）。服务端 toC 全流程已落地并远程 UAT 部署验证（https://yun.gxjugu.com，独立项目 mindsafe，空库 Flyway V1→V50，模拟器 PASS=35）；toC 定位升级为儿童陪伴聊天助手（`TOC_001` 陪伴提示词、成长观察评估 L0~L4、家长分级预警、parent-h5 成长观察页；toB 零回归）；原 frozen/89 的 toC 评估/预警范围由 doing/102 Phase A 承接（frozen 文件只读未改）；生产数据仍下线，远程为 UAT 复建环境；测试基线后端 2567 / parent-h5 233。
+> **2026-12-19 更新（DOC-130/131/132）**：进行中区含 doing/100（DOC-129 终端对话版本 ESP32-S3）、doing/101（DOC-130 硬件终端后续实施待办与执行手册，⏸️ 暂缓）、doing/102（DOC-131 toC 儿童陪伴聊天助手升级方案与 SPEC，Phase A + Phase B 服务端已实施并远程 UAT 验证）。服务端 toC 全流程已落地并远程 UAT 部署验证（https://yun.gxjugu.com，独立项目 mindsafe，空库 Flyway V1→V50，Phase B 模拟器 PASS=46）；toC 定位升级为儿童陪伴聊天助手（`TOC_001` 陪伴提示词、成长观察评估 L0~L4、趋势/月报/完整周报、`AUX_TOC_001` 观察提炼、L0~L4 支持等级与 `mode` 会话模式、家长分级预警、parent-h5 成长观察页；toB 零回归）；原 frozen/89 的 toC 评估/预警范围由 doing/102 Phase A/B 承接（frozen 文件只读未改）；生产数据仍下线，远程为 UAT 复建环境；测试基线后端 2600 / parent-h5 233；Phase B 报告 `reports/toc-phase-b-2026-12-19.md`。
 >
 > **使用建议**：按使用场景选择合并文档（详见下表）；需要溯源时用「编号对照表」定位旧文档，旧文档中的章节号（如 "design/05 §4"）在新文档「源：」标注中保持一致。
 
@@ -171,7 +171,7 @@
 
 | doing/100 终端对话版本 ESP32-S3 硬件接入（toC 家庭版） | DOC-129（2026-12-15 设计/Phase 1b 服务端 + 固件工程；2026-12-19 官方 IDF5.4/5.1 例程包比对、toC 服务端全流程远程 UAT 验证；硬件实施转入 doing/101） | 待合并归档（当前 design/doing/100；终态并入 01/04/05/08/09/12） |
 | doing/101 硬件终端后续实施待办与执行手册 | DOC-130（2026-12-19，HW-001~013 待办 + 执行手册；⏸️ 暂缓待后续提醒启动） | 待实施（不合并；完成后按 doing 流程） |
-| doing/102 toC 儿童陪伴聊天助手升级方案与 SPEC | DOC-131（2026-12-19，Phase A 已实施：`TOC_001` 陪伴提示词、成长观察评估 L0~L4 API、ORANGE/RED 家长分级预警、parent-h5 成长观察页；远程 UAT 模拟器验证 PASS=35；Phase B 待排期） | 待合并归档（当前 design/doing/102；Phase B 闭环后合并） |
+| doing/102 toC 儿童陪伴聊天助手升级方案与 SPEC | DOC-131/132（2026-12-19，Phase A + Phase B 服务端已实施：`TOC_001` 陪伴提示词、成长观察评估 L0~L4 API、`AUX_TOC_001` 观察提炼、趋势/月报/周报接口、`support_guidance` + `mode`、ORANGE/RED 家长分级预警、parent-h5 成长观察页；远程 UAT 模拟器 PASS=46；报告 `reports/toc-phase-b-2026-12-19.md`） | 待合并归档（当前 design/doing/102；服务端已完成，前端/固件展示随后续） |
 
 ---
 

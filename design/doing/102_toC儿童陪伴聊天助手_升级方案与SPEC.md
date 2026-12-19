@@ -1,6 +1,6 @@
 # doing/102 toC 儿童陪伴聊天助手 · 升级方案与 SPEC
 
-> 创建：2026-12-19 | 状态：✅ Phase A 已实施并部署远程 UAT 验证（2026-12-19） | 来源：项目负责人 2026-12-19 指令
+> 创建：2026-12-19 | 状态：✅ Phase A + Phase B（服务端）已实施并部署远程 UAT 验证（2026-12-19） | 来源：项目负责人 2026-12-19 指令
 > 定位：toC 家庭版「波波小伙伴」从**显性心理陪伴/辅导助手**升级为**儿童陪伴聊天助手**（聊天/知识交流/故事儿歌等），
 > 在**不显性心理评估**的前提下，通过聊天过程收集信息 → 转化为心理/成长评估结果 → 分级处置与预警；
 > 输出内容面向儿童严格合规。**toB 校园版行为不变**（仅 `tenantId == TOC` 分支生效）。
@@ -229,7 +229,91 @@
 **遗留/阻塞（已如实登记）**：
 - ~~远程真实 LLM 回复暂不可用~~ → **已解决（2026-12-19）**：项目负责人通过安全卡片提供有效 DeepSeek API Key，已安全写入远程 `/guju/mindsafe/deploy/.env`（600，仅更新 `LLM_PRIMARY_API_KEY`，不回显/不进代码日志）并重建 backend；`toc-device-sim.py` 复测 **PASS=35 FAIL=0**，「AI 回复为真实模型输出（非降级话术）」断言通过（`LLM_PRIMARY_MODEL=deepseek-v4-pro`）。DashScope 备用链路保留。
 - voice-service Docker 镜像远程构建中（apt/pip 网络较慢），尚未启动容器；`/voice/analyze` 语音转写待镜像完成后补测。
-- 完整周报/成长报告模板（TOC-004 Phase B）与歌唱/知识显性模式、会话级 LLM 观察提炼留待 Phase B；固件文案/交互随 doing/101 硬件终端任务。
+- ~~完整周报/成长报告模板（TOC-004 Phase B）与歌唱/知识显性模式、会话级 LLM 观察提炼留待 Phase B~~ → **已由 2026-12-19 Phase B 服务端实施（见 §四quater / TOC-UP-006）**：`AUX_TOC_001` 观察提炼、趋势/月报/完整周报接口、`mode` 显性模式服务端参数、家长预警渠道与隐私加固均落地；仅固件端入口/文案随 doing/101 暂缓。
+
+---
+
+## 四ter、Phase B 设计细化（服务端，2026-12-19 启动）
+
+> 目标：按项目负责人 2026-12-19「全面实施 102」指令，完成 TOC-UP-006 的**服务端**范围。仍坚持 KISS/YAGNI：不新增数据库表/列、不返回原始对话、不改变 toB 行为；LLM 观察仅作非临床摘要信号，等级判定仍由确定性规则负责。前端展示/固件入口随后续前端/硬件任务（doing/101 暂缓）。
+
+### B1. 会话级 toC 观察提炼（AUX_TOC_001）
+
+- 新增提示词 `prompts/aux/toc_session_observation_zh-CN_v1.0.0.md`，常量 `PromptTemplateService.AUX_TOC_001`。
+- 输入：会话摘要文本（既有 `MessageSummaryService` 解密拼装，非新增原始存储）；输出严格 JSON：
+  - `session_summary`：`main_topic`（固定枚举）、`emotion_tone`（固定枚举）、`summary`（≤60 字中性概述，不含原话/姓名/校名/地址/联系方式）、`topics`（固定枚举数组）；
+  - `observation`：`emotion`（dominant 固定枚举 + positive/negative 计数）、`stressors`（固定枚举数组）、`help_seeking`（0~1）、`key_person_roles`（固定角色码）、`self_efficacy`（0~1）、`coping_strategies`（固定枚举数组）、`interests`（≤4 个泛化兴趣短标签）。
+- 服务端 `TocObservationService` 对输出做白名单/长度/数值范围清洗后：
+  - 将 `session_summary` 序列化为既有 `counseling_sessions.session_summary`（沿用字段级加密，内部留档，不向家长返回）；
+  - 将清洗后的观察条目追加到既有 `student_profiles.growth_track.toc_observations`（最多保留最近 20 条，仅日期/枚举/数值/泛化标签，不存原文）；
+  - 合并既有画像维度：`personality_traits.dominant_interests`（并集≤8）、`resilience.self_efficacy`/`coping_skills_used`、`social_graph.help_seeking`，带 `_meta` 元数据（provenance=`toc_observation`）；无画像时创建空画像后合并（不新增表结构）。
+- `MessageSummaryService.generateSummaryAsync`：TOC 租户走 AUX_TOC_001 单次调用（替代 AUX_001 学校摘要 + AUX_002 学校画像提炼 + AUX_003 学校质量评估），跳过 `ConversationQualityService`（学校 CBT 质量口径不适用），不写 `long_term_memories`；非 TOC 保持原链路零变化。LLM 失败/JSON 非法静默降级，不影响摘要落库与对话。
+
+### B2. 趋势与历史对比（无新表）
+
+- `TocAssessmentService` 响应新增 `trends`：
+  - `weekly[]`：按 7 天分桶最近 4 周（时间正序），每桶 `weekStart/weekEnd/level/levelLabel/riskEvents/sessions/studentMessages/negativeRatio/maxRiskSnapshot`；
+  - `monthly`：近 30 天同口径统计与等级；
+  - `comparison`：最近 7 天桶 vs 前 7 天桶：`currentLevel/previousLevel/direction(improving|worsening|stable|insufficient_data)/levelDelta/negativeRatioDelta/riskEventsDelta`；
+  - `observationCount`：近 28 天观察条目数。
+- 等级规则与 §3.2 完全一致（确定性规则）；趋势/月报只返回计数、比例与等级，不返回任何原话、风险原类别细节或 PII。
+- `dimensions` 兼容既有结构；韧性维度兼容读取 `coping_skills` 映射（修复 Phase A 仅读 `coping_skills_used` 导致画像提炼后维度恒「待了解」的问题）。
+
+### B3. 完整周报模板（TOC-004 融合）
+
+- 新增 `GET /api/v1/toc/profiles/{profileId}/assessment/weekly`（ROLE_TOC_PARENT + 家庭归属校验），返回：
+  `profileId/nickname/period{start,end,days:7}/level/levelLabel/summary/dimensions/alerts/suggestions/highlights[]/interestEvolution{newInterests,ongoingInterests}/trends/disclaimer/generatedAt`；`highlights` 为确定性模板摘要（聊天次数/主要兴趣/信号提示/周对比），全部非医疗诊断、无原始对话。
+
+### B4. 孩子侧分级处置与会话模式
+
+- `SessionState` 新增 `tocSupportLevel`（L0~L4）与 `tocSessionMode`；`ConversationServiceImpl.createSession` 仅在 TOC 租户按当前成长观察等级初始化（失败降级 L0，不阻塞会话）。
+- 每轮实际支持等级 = max(会话初始等级, 当轮风险映射：ORANGE→L3 / RED 或安全模式→L4)；`PromptAssemblyService` 在 `TOC_001` 注入 `{{support_guidance}}`：
+  - L0/L1 正常陪伴；L2 温和支持（放慢、接纳、不追问/不训练）；L3/L4 安全优先（不继续知识/儿歌/游戏，鼓励找可信大人；L4 仍由既有 RED 硬短路/安全模式兜底）。
+- 创建会话支持可选 `mode`（`companion_chat|story|knowledge|song`，缺省 `companion_chat`，非法回退 `companion_chat`；toB 忽略）：`CreateSessionRequest` 向后兼容新增 `mode`，SessionState 保存，`TOC_001` 的 `{{session_mode}}` 注入对应模式说明；L3/L4 下模式说明不得削弱安全优先。知识/歌唱仍不产生真实歌声合成。
+
+### B5. 家长预警渠道与配置
+
+- `SmsService` 增加 `sendGuardianAlert(phone, levelLabel, message)`（默认委托旧方法，保持兼容）：
+  - `LoggingSmsService`：仅写日志（脱敏手机号），不真实发送；
+  - `AliyunSmsService`：使用专用模板 `MINDSAFE_SMS_ALIYUN_ALERT_TEMPLATE_CODE`（配置项 `mindsafe.sms.aliyun.alert-template-code`，模板参数 `level`）；未配置专用模板时不误发验证码模板，记录错误并返回 false（安全失败）。
+- `mindsafe.sms.logging.echo-code`（`MINDSAFE_SMS_LOGGING_ECHO_CODE`，默认 true 保持试点联调；商用/切换真实短信后应设 false 或切 aliyun）控制 logging 模式是否回显验证码。
+- `TocGuardianAlertService` 改用 `sendGuardianAlert`，文案/去重/失败不阻断语义不变。
+
+### B6. 隐私擦除与数据最小化加固
+
+- TOC 会话跳过学校质量评估后，`TocDataEraser` 仍扩展覆盖既有 `quality_scores` 与 `model_call_logs`（按该孩子 sessionIds 删除，先于会话删除），保证历史数据与审计日志清理完整；不新增表。
+- 观察提炼输出经白名单清洗才落库；不保存原始对话正文到新字段。
+
+### B7. Phase B 验收标准（EARS）
+
+- AC-COMP-B01：While `tenantId=TOC`, when 会话结束摘要生成, the system shall 调用 `AUX_TOC_001` 一次、清洗后写入既有 profile `toc_observations` 与加密 `session_summary`，且不调用学校版 AUX_001/AUX_002/AUX_003/长期记忆提炼。
+- AC-COMP-B02：While `tenantId!=TOC`, when 会话结束, the system shall 保持原 AUX_001+AUX_002+质量评估链路零回归。
+- AC-COMP-B03：When 家长查询成长观察, the system shall 返回 `trends`（4 周分桶 + 30 天月报 + 前 7 天对比）与既有字段，且不包含原始对话/风险原类别细节。
+- AC-COMP-B04：When 家长查询成长观察周报, the system shall 返回完整周报模板（period/highlights/interestEvolution/trends/免责声明），跨家庭请求被拒。
+- AC-COMP-B05：When TOC 孩子创建会话, the system shall 按 L0~L4 注入对应 `support_guidance`；L2 温和支持、L3/L4 安全优先；ORANGE/RED 当轮即时覆盖最高等级；L4 仍硬短路。
+- AC-COMP-B06：When TOC 会话指定 `mode=knowledge|song|story|companion_chat`, the system shall 仅在 TOC 提示词注入对应模式说明；非法值回落默认；toB 不受影响。
+- AC-COMP-B07：When TOC 触发 ORANGE/RED, the system shall 通过 `SmsService.sendGuardianAlert` 发送（logging 仅日志 / aliyun 仅专用模板且未配置时不误发），去重与失败降级不变。
+- AC-COMP-B08：When 隐私删除 TOC 孩子, the system shall 同时清理 quality_scores/model_call_logs（按 sessionId）且不触碰其他家庭数据；后端全量单测 + 模拟器 + 远程 UAT 全绿。
+
+---
+
+## 四quater、Phase B 实施结果与远程验证（2026-12-19，TOC-UP-006 服务端部分）
+
+> 详细优化报告与问题复盘见 `reports/toc-phase-b-2026-12-19.md`。
+
+| 范围 | 实施内容 | 状态 |
+|------|----------|------|
+| 会话观察提炼 | `AUX_TOC_001` 提示词 + `AiChatService.extractTocSessionObservation` + `TocObservationService`（白名单/长度/数值清洗；写既有 `growth_track.toc_observations` ≤20 条；合并画像维度 + `_meta`；无新增表/原文）；`MessageSummaryService` TOC 分支单次调用，跳过学校 AUX_001/002/003 与长期记忆；toB 链路不变 | ✅ |
+| 趋势/月报/周报 | `TocAssessmentService` 新增 `trends`（4 周桶 + 30 天月报 + 前 7 天对比 + observationCount）与 `weeklyReport`（period/highlights/interestEvolution）；`GET /api/v1/toc/profiles/{profileId}/assessment/weekly`；韧性维度兼容 `coping_skills` 映射 | ✅ |
+| 分级处置/模式 | `TocSupportPolicy` + `SessionState.tocSupportLevel/tocSessionMode` + `ConversationServiceImpl` 会话初始化/Redis 重建恢复支持等级 + 当轮 ORANGE→L3 / RED/安全模式→L4 覆盖；`PromptAssemblyService` 注入 `support_guidance` 与模式说明（L3/L4 安全优先覆盖玩法模式）；`CreateSessionRequest.mode` 可选，toB 忽略、非法回落 `companion_chat` | ✅ |
+| 预警渠道 | `SmsService.sendGuardianAlert`；Logging 仅日志；Aliyun 专用模板 `MINDSAFE_SMS_ALIYUN_ALERT_TEMPLATE_CODE`（未配置拒绝误发）；`MINDSAFE_SMS_LOGGING_ECHO_CODE` 回显开关；`TocGuardianAlertService` 接入 | ✅（真实短信凭证/模板待负责人提供） |
+| 隐私/稳定性 | TOC 跳过学校质量评估；`TocDataEraser` 按 sessionId 补删 `quality_scores`/`model_call_logs`；TOC 风险事件 `RiskEventWriter.write(false)` 不再误发教师通知；`endSession` afterCommit 触发异步摘要 + 画像更新前置；观察服务画像缺失不重建（防隐私删除竞态复活）；`AiConfig` HTTP 读超时 60s + 观察辅助调用 30s | ✅ |
+
+**验证结果**：后端全量单测 **2600 全绿**（0 failures/errors/skipped）；`tests/e2e/toc-device-sim.py` 远程 UAT **PASS=46 FAIL=0**（含趋势/周报/mode/RED 风险场景/跨家庭周报拒绝/隐私删除后无残留）；`--keep` 专项核验观察提炼写入 DB（2 条清洗后观察，无原文）+ 隐私删除后 `orphan_profiles=0`；远程 backend healthy（无 schema 变更）。
+
+**过程中发现并修复的问题**：① 隐私删除后异步观察重建孤立画像（改画像缺失跳过 + afterCommit，清理孤立测试行并复测 0）；② Spring AI 默认 10s 读超时 + 观察 15s 超时导致提炼失败（改 60s 读超时 + 30s 观察超时，正常/风险会话观察均成功）；③ TOC 风险事件误走学校教师通知（改 TOC needsNotify=false）；④ 韧性维度未读 `coping_skills` 映射；⑤ 质量评估/擦除覆盖缺口均已修复并测试。
+
+**剩余（非本轮服务端范围）**：voice-service 镜像构建中；阿里云短信凭证/专用模板待提供；parent-h5 新趋势/周报展示待前端迭代；固件 mode 入口随 doing/101 暂缓；CI 首次 push 后两项非本轮环境/依赖失败见报告。
 
 ---
 
