@@ -88,7 +88,8 @@
 | parent-h5 展示 | ✅ 2026-12-20 TOC-UP-008（DOC-136）已补齐趋势/周报/兴趣演变展示（`reports/toc-parent-trends-weekly-2026-12-20.md`；parent-h5 28 文件 236 测试 + tsc + build 通过） | 可继续优化展示细节（行动卡文案等，非阻塞） |
 | 硬件终端 | doing/101（HW-001~013）仍暂缓；ESP-IDF 安装需负责人执行/授权（红线 #5） | 服务端契约已就绪（多孩选择、voice/analyze、TTS/SSE、renew/nonce、隐私删除、清晰 4xx/401）；提醒负责人按 doing/101 启动硬件联调 |
 | 设备首次上线信任边界 | `report/online` 首次免 token 自动注册；若设备码/SN 被抢先注册，后续绑定前存在凭证残留设计面（协议级） | 真实硬件量产/联调前建议评估 SN↔deviceCode 派生校验或配对证明协议增强（涉及协议与固件，不在本轮擅自改设计） |
-| 远程备份卷/OpenAPI 快照 | 备份卷探测遗留 `deploy_dbbackups`；`frontend/student-h5/src/__contract__/openapi.json` 未包含新增 TOC 端点（既有遗留） | 发版前设置 `BACKUP_VOLUME=mindsafe_dbbackups` 并确认备份 cron；刷新 OpenAPI 快照（需可访问运行后端 `/api-docs`） |
+| OpenAPI 快照 | ✅ 2026-12-20 TOC-UP-009（DOC-137）已刷新：`frontend/student-h5/src/__contract__/openapi.json` 121/93 → 192/139 paths/schemas（+71/-0，补齐 ToC/设备/家长端点）；隔离本机非生产后端实际控制器生成，`ContractOpenApiIT` 离线 5/5、student-h5 976 测试 + tsc 全绿 | 详 `reports/openapi-snapshot-refresh-2026-12-20.md`；隔离环境不等同生产依赖联调/上线验证 |
+| 远程备份卷 `deploy_dbbackups` | ⛔ 运维动作 | 备份卷探测遗留 `deploy_dbbackups`；发版前设置 `BACKUP_VOLUME=mindsafe_dbbackups` 并确认备份 cron（涉及远程环境，本轮不部署/不改） |
 | 其他既有挂起 | 生产数据仍下线（UAT 独立项目）；WAKE-012 真机、CTX-Agent 线上验证、RAG 知识库填充、量表施测、家长认证 filter 化等 | 维持既有冻结/待办口径，不阻塞本轮 toC 服务端测试 |
 
 ---

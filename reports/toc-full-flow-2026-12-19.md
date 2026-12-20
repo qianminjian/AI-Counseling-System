@@ -33,5 +33,5 @@
 1. **真实 LLM 对话（已解决，2026-12-19）**：原复用本机 DeepSeek Key 在服务端返回 `401 Authentication Fails`（DashScope 备用亦额度耗尽/限流），当时 SSE 走降级话术。**2026-12-19 项目负责人通过安全卡片提供有效 DeepSeek API Key**，已安全写入远程 `/guju/mindsafe/deploy/.env`（mode 600，仅更新 `LLM_PRIMARY_API_KEY`，无回显/无代码日志）并重建 backend；模拟器复测 `PASS=35 FAIL=0`，新增断言「AI 回复为真实模型输出（非降级话术）」通过，`LLM_PRIMARY_MODEL=deepseek-v4-pro` 正常响应。
 2. **voice-service 镜像构建**：服务器网络到 Debian/PyPI 镜像较慢，Docker build 仍在后台进行（`/guju/mindsafe/logs/build-voice.log`）；完成后 `docker compose up -d voice-service` 并补 `/voice/analyze` 测试（需 AUDIO fixture）。
 3. **备份 cron/卷**：本次未安装 cron；遗留 `deploy_dbbackups` 卷可能被 `backup-common.sh` 自动探测命中，接入备份前需设置 `BACKUP_VOLUME=mindsafe_dbbackups` 或清理旧卷（删卷需负责人批准）。
-4. **OpenAPI 快照**：`frontend/student-h5/src/__contract__/openapi.json` 仍为 8 月旧快照，新增 device/toc 端点未刷新，待后续在可访问 `/api-docs` 的环境生成（当前 prod profile 禁用 Swagger/api-docs）。
+4. **OpenAPI 快照**：`frontend/student-h5/src/__contract__/openapi.json` 仍为 8 月旧快照，新增 device/toc 端点未刷新，待后续在可访问 `/api-docs` 的环境生成（当前 prod profile 禁用 Swagger/api-docs）。（已于 2026-12-20 由 TOC-UP-009/DOC-137 刷新为 192 paths/139 schemas，见 `reports/openapi-snapshot-refresh-2026-12-20.md`）
 5. 本次变更尚未 git commit/push（按规则需用户确认）；`deploy.sh` 的干净工作树/CI 门禁/全量 nginx 同步不适用于本次（采用手动 rsync + compose 构建 + 片段式 nginx 恢复）。
