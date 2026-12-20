@@ -73,6 +73,18 @@ describe('契约快照结构', () => {
       expect(snapshotPath(path), `快照缺少端点 ${path}`).toBeDefined()
     }
   })
+
+  it('ToC 与设备关键端点已纳入快照（防止快照过期漏 ToC）', () => {
+    const expected: Array<[string, string]> = [
+      ['/api/v1/toc/profiles/{profileId}/assessment', 'get'],
+      ['/api/v1/toc/profiles/{profileId}/assessment/weekly', 'get'],
+      ['/api/v1/device/dialogue/session', 'post'],
+      ['/api/v1/parent/consent/status', 'get'],
+    ]
+    for (const [path, method] of expected) {
+      expect(doc.paths[path]?.[method], `快照缺少 ${path} 的 ${method}`).toBeDefined()
+    }
+  })
 })
 
 describe('请求方向：前端端点 ⊆ 契约快照（方法匹配）', () => {
