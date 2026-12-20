@@ -45,6 +45,7 @@ export const ENDPOINTS = {
   deleteTocPrivacyData: { path: '/api/v1/toc/privacy/data', method: 'delete' },
   // doing/102：toC 成长观察（陪伴聊天评估结果，非医疗诊断，仅摘要级）
   tocAssessment: { path: '/api/v1/toc/profiles/{profileId}/assessment', method: 'get' },
+  tocAssessmentWeekly: { path: '/api/v1/toc/profiles/{profileId}/assessment/weekly', method: 'get' },
 } as const
 
 export type EndpointKey = keyof typeof ENDPOINTS

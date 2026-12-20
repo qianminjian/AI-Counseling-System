@@ -129,6 +129,48 @@ export interface TocAssessmentAlert {
   createdAt?: string
 }
 
+export interface TocAssessmentWeeklyBucket {
+  weekStart: string
+  weekEnd: string
+  level: string
+  levelLabel: string
+  riskEvents: number
+  sessions: number
+  studentMessages: number
+  turns: number
+  negativeRatio: number
+  maxRiskSnapshot?: number
+}
+
+export interface TocAssessmentMonthly {
+  days: number
+  level: string
+  levelLabel: string
+  riskEvents: number
+  sessions: number
+  studentMessages: number
+  turns: number
+  negativeRatio: number
+  maxRiskSnapshot?: number
+}
+
+export interface TocAssessmentComparison {
+  currentLevel: string
+  previousLevel: string
+  direction: 'improving' | 'worsening' | 'stable' | 'insufficient_data' | string
+  levelDelta: number
+  negativeRatioDelta: number
+  riskEventsDelta: number
+}
+
+export interface TocAssessmentTrends {
+  rangeDays: number
+  weekly: TocAssessmentWeeklyBucket[]
+  monthly: TocAssessmentMonthly
+  comparison: TocAssessmentComparison
+  observationCount: number
+}
+
 export interface TocAssessment {
   profileId: string
   nickname: string
@@ -141,9 +183,27 @@ export interface TocAssessment {
   disclaimer: string
   dataWindowDays: number
   generatedAt?: string
+  /** doing/102 Phase B：4 周趋势 + 30 天月报 + 周对比（全为计数/等级，无原文） */
+  trends?: TocAssessmentTrends
+}
+
+export interface TocAssessmentInterestEvolution {
+  newInterests: string[]
+  ongoingInterests: string[]
+}
+
+export interface TocAssessmentWeeklyReport extends TocAssessment {
+  period: { start: string; end: string; days: number }
+  highlights: string[]
+  interestEvolution: TocAssessmentInterestEvolution
 }
 
 /** 查询孩子「成长观察」（仅本人家庭档案，摘要级，无原始对话） */
 export function getTocAssessment(profileId: string) {
   return tocRequest<TocAssessment>(apiPath('tocAssessment', { profileId }))
+}
+
+/** 查询孩子完整「成长周报」（近 7 天周期 + 要点 + 兴趣演变，非医疗诊断） */
+export function getTocAssessmentWeekly(profileId: string) {
+  return tocRequest<TocAssessmentWeeklyReport>(apiPath('tocAssessmentWeekly', { profileId }))
 }

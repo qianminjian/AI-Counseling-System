@@ -137,6 +137,114 @@
     color: var(--ms-text);
   }
 
+  &__comparison {
+    font-size: 13px;
+    line-height: 1.5;
+    padding: 8px 12px;
+    border-radius: var(--ms-radius-control);
+    background: var(--ms-primary-soft);
+    color: var(--ms-primary);
+
+    &--worsening {
+      background: #fff7e6;
+      color: var(--ms-danger);
+    }
+
+    &--stable,
+    &--insufficient_data {
+      background: var(--ms-bg);
+      color: var(--ms-text-secondary);
+    }
+  }
+
+  &__week-row {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 10px 0;
+    border-bottom: 1px solid var(--ms-border-soft);
+
+    &:last-child {
+      border-bottom: none;
+    }
+  }
+
+  &__week-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+  }
+
+  &__week-label {
+    font-size: 13px;
+    color: var(--ms-text-secondary);
+  }
+
+  &__week-level {
+    padding: 2px 10px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 600;
+    background: var(--ms-primary-soft);
+    color: var(--ms-primary);
+
+    &--L3,
+    &--L4 {
+      background: #fff1f0;
+      color: var(--ms-danger);
+    }
+  }
+
+  &__week-detail,
+  &__monthly,
+  &__observation-count,
+  &__weekly-period,
+  &__weekly-hint {
+    font-size: 12px;
+    line-height: 1.5;
+    color: var(--ms-text-muted);
+  }
+
+  &__monthly {
+    margin-top: 6px;
+    padding-top: 10px;
+    border-top: 1px dashed var(--ms-border-soft);
+    color: var(--ms-text-secondary);
+  }
+
+  &__highlight {
+    font-size: 14px;
+    line-height: 1.6;
+    color: var(--ms-text);
+  }
+
+  &__interests {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin-top: 4px;
+  }
+
+  &__interest-row {
+    display: flex;
+    gap: 8px;
+    align-items: flex-start;
+  }
+
+  &__interest-label {
+    flex: 0 0 auto;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--ms-primary);
+  }
+
+  &__interest-value {
+    font-size: 13px;
+    line-height: 1.5;
+    color: var(--ms-text);
+  }
+
   &__disclaimer {
     display: block;
     font-size: 12px;
