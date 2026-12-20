@@ -14,15 +14,21 @@ menu "BoBo Terminal (toC ESP32-S3)"
         string "Backend base URL"
         default "http://192.168.1.10:18082"
         help
-            服务端地址（校内/云端）；生产建议 HTTPS（esp_crt_bundle 校验证书）。
+            家庭终端访问的服务端地址（如 UAT https://yun.gxjugu.com）；
+            生产建议 HTTPS（esp_crt_bundle 校验证书）。
 
     config TERMINAL_DEVICE_CODE
         string "Device code (11 chars, DeviceCodeUtil)"
         default ""
+        help
+            11 位设备码（10 位 base32 + Luhn mod-32 校验位）。
+            生成：python3 scripts/gen-device-code.py --sn <出厂SN>
 
     config TERMINAL_SN
         string "Device SN (internal)"
         default ""
+        help
+            出厂序列号（与设备码一一对应，用于注册/续期签名）。
 
     config TERMINAL_FW_VERSION
         string "Firmware version reported to server"

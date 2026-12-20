@@ -69,5 +69,12 @@ frontend/parent-h5/.swc/
 deploy/cache/
 cache/modelscope/
 
+# ===== ESP-IDF 固件构建产物（firmware/esp32-terminal，不入库）=====
+firmware/esp32-terminal/build/
+firmware/esp32-terminal/managed_components/
+firmware/esp32-terminal/sdkconfig
+firmware/esp32-terminal/sdkconfig.old
+firmware/esp32-terminal/spiffs/*.mp3
+
 # ===== 设计债扫描机器产物（design-debt-review 自动化输出，不入库）=====
 .design-qa/

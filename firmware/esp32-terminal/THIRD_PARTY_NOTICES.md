@@ -18,8 +18,18 @@
 | `espressif/esp_codec_dev` ~1.3.0 | Apache-2.0 | ES8311/ES7210 编解码驱动 |
 | `chmorgan/esp-audio-player` ~1.0.7 | Apache-2.0（Copyright 2021 Espressif / 2022 Chris Morgan） | MP3 文件播放（`audio_player_play(FILE*)`） |
 
-> 官方 IDF5.4 例程包 `dependencies.lock` 记录 IDF 5.4.3，解析版本：`lvgl 8.3.11` / `esp_lvgl_port 1.4.0` / `esp_lcd_touch_ft5x06 1.0.7`（+`esp_lcd_touch 1.2.1`）/ `esp_codec_dev 1.3.6` / `esp-audio-player 1.0.7`（+`esp-libhelix-mp3 1.0.3`），与本工程约束一致。
+> 官方 IDF5.4 例程包 `dependencies.lock` 记录 IDF 5.4.3，解析版本：`lvgl 8.3.11` / `esp_lvgl_port 1.4.0` / `esp_lcd_touch_ft5x06 1.0.7`（+`esp_lcd_touch 1.2.1`）/ `esp_codec_dev 1.3.6` / `esp-audio-player 1.0.7`（+`esp-libhelix-mp3 1.0.3`），与本工程约束一致。**2026-12-20 实建锁定（本仓 `dependencies.lock`，IDF 5.4.5）**：组件版本同上（`lvgl 8.3.11` / `esp_lvgl_port 1.4.0` / `esp_lcd_touch_ft5x06 1.0.7` / `esp_lcd_touch 1.2.1` / `esp_codec_dev 1.3.6` / `esp-audio-player 1.0.7` / `esp-libhelix-mp3 1.0.3` / `idf 5.4.5`），已通过首次 `idf.py build`。
 
-## 3. 本项目自研部分
-- `main.c`（设备生命周期/对话状态机）、`device_client.c/.h`（REST/SSE 业务协议）、`sse_parser.c/.h`、`board.c`（应用 UI 适配 + 录音/播放封装）、`wav.c/.h`（WAV 头封装）
+## 3. 中文字体资产（2026-12-20，HW-004）
+
+- 文件：`main/lv_font_chinese_16.c`（LVGL 8 格式，16px / 1bpp，符号集 = GB2312 汉字 6763 + ASCII + 常用中英文标点 + 固件 UI 文案用字，共 6897 字符，约 0.3MB 二进制数据）
+- 来源字体：**Noto Sans SC Regular**（`NotoSansSC-Regular.otf`，`https://github.com/notofonts/noto-cjk`，Sans/SubsetOTF/SC）
+- 许可证：**SIL Open Font License 1.1**（OFL-1.1），全文见 `THIRD_PARTY_LICENSE_NotoSansSC_OFL.txt`
+- 生成工具：`lv_font_conv@1.5.2`（MIT，构建期一次性子集化工具，未进入仓库依赖）
+- 用途：LVGL 中文 UI 文案、孩子昵称、AI 字幕与设备码展示；字符集覆盖 GB2312 日常用语
+
+## 4. 本项目自研部分
+
+- `main.c`（设备生命周期/状态机/SSE 事件处理）、`device_client.c/.h`（REST/SSE 业务协议）、`sse_parser.c/.h`、`sentence_splitter.c/.h`（流式分句，宿主单测）、`protocol_utils.c/.h`（情绪映射/设备码校验，宿主单测）、`tts_player.c/.h`（分句 TTS 队列/播放任务）、`board.c`（应用 UI 适配 + 录音/播放封装）、`wav.c/.h`（WAV 头封装）
 - 上述自研部分不包含官方 BSP 的板级驱动实现（均已复用官方例程代码）。
+- 宿主单测：`firmware/esp32-terminal/tests/run_host_tests.sh`（`sentence_splitter` / `protocol_utils` / `sse_parser` / `wav`，63 检查项）；设备码生成/校验脚本：`scripts/gen-device-code.py`。
