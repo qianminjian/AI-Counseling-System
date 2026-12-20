@@ -1,12 +1,14 @@
 # doing/100 终端对话版本 · ESP32-S3 硬件接入方案与 SPEC（toC 家庭版）
 
 > 编号：DOC-129 | 创建：2026-12-15 | 修订：2026-12-15（**范围纠正：本项目终端为 toC 家庭版**——初稿误按 toB 校园终端设计，已整体重写）
-> 状态：🚧 服务端发布就绪加固完成（2026-12-20，DOC-133 / TOC-UP-007）；硬件终端编程待办暂缓 doing/101 | 进度：Phase 1b 服务端（V50/TocChildIdentityService/TocDataEraser/DeviceDialogueController/DeviceService 扩展）+ parent-h5 修复 + 固件工程 `firmware/esp32-terminal/` 已落地并通过服务端单测/前端测试与类型检查；2026-12-20 完成 toC 服务端深度审计+12 类问题修复，远程增强模拟器 PASS=64（含 WAV voice/analyze 真实 ASR、多孩选择、续期防重放、隐私删除令牌失效/偏好清理）；待 ESP-IDF 编译 + 真机 E2E（详见 TASK-TRACKER §三十七、doing/101）
+> 状态：🚧 服务端发布就绪加固完成（2026-12-20，DOC-133 / TOC-UP-007）；**固件实施中（2026-12-20，DOC-134：HW-001~007/010/011 已完成，ESP-IDF 5.4.5 首次编译通过，待真机 HW-008/009/012）** | 进度：Phase 1b 服务端（V50/TocChildIdentityService/TocDataEraser/DeviceDialogueController/DeviceService 扩展）+ parent-h5 修复 + 固件工程 `firmware/esp32-terminal/` 已落地并通过服务端单测/前端测试与类型检查；2026-12-20 完成 toC 服务端深度审计+12 类问题修复，远程增强模拟器 PASS=64（含 WAV voice/analyze 真实 ASR、多孩选择、续期防重放、隐私删除令牌失效/偏好清理）；**2026-12-20 固件全面实施（doing/101 HW-001~007/010/011）：流式分句 TTS 队列/全角标点/休息态锁/中文字体/中文 UI/deviceCode 页/事件补全/通信健壮性 + 修复 HTTP 响应捕获/任务栈等缺陷；`idf.py build` 通过（app 1,630,736 B，merged-bin 0x710000 B），宿主单测 63 checks；仍待真机 E2E（详见 TASK-TRACKER §三十七/§三十八、doing/101 与 reports/hardware-terminal-implementation-2026-12-20.md）**
 > 定位：「终端对话版本」的**单一设计事实源**（开发期）——基于当前代码实态，定义 `LCKFB-SZPI-ESP32-S3-VA`（立创·实战派 ESP32-S3）在 **toC 家庭场景**（波波小伙伴家庭版）下从硬件点亮 → 服务端接入 → 固件开发 → 联调测试 → 发布的完整方案与 SPEC。
 > 关联：`doc/NST-HW-02_波波蛋_硬件落地实施方案.md`（硬件采购/组装/引脚）、`design/his/85_波波小伙伴toC家庭版_方案与SPEC.md`（toC 产品/家长端/隐私红线）、`design/his/84_无屏交互终端配置体系_方案与SPEC.md`（配网/绑定/设备域）、`design/frozen/89_toC数据链路依赖跟踪.md`（TOC-004/005 冻结根因 = toC 对话数据链路缺失）、`design/his/74_无屏交互终端多形态产品方案_方案与SPEC.md`、`design/frozen/73_实体机器人硬件适配方案_方案与SPEC.md` §九（固件 C 类归口/HMAC）、`design/09`（对话引擎与安全）、`design/04`（部署）。
 > 说明：按 `design-document-management` 规则，已冻结/归档文档不修改；与本文冲突处以本文为准（实施完成后合并回主文档再归档）。
 
 > **2026-12-19 更新**：硬件终端实施已暂缓并转入 `design/doing/101_硬件终端_ESP32-S3_后续实施待办与执行手册.md`（HW-001~013 待办与执行手册）；toC 服务端全流程已完善并部署远程 UAT 验证；toC 对话定位升级（儿童陪伴聊天助手 / 成长观察评估 / 分级预警）见 `design/doing/102_toC儿童陪伴聊天助手_升级方案与SPEC.md`（DOC-131）。
+>
+> **2026-12-20 更新（DOC-134）**：项目负责人指令「全面实施 doing/100」，硬件终端待办已启动实施——HW-001~007/010/011 完成（详见 `firmware/esp32-terminal/README.md`、`design/doing/101` 与 `reports/hardware-terminal-implementation-2026-12-20.md`）；ESP-IDF v5.4.5 首次 `idf.py build` 通过（app 1,630,736 B / 4MB factory 61% 余量；merged-binary 0x710000 B；0 工程 warning），宿主单测 63 checks、设备码脚本测试 8/8 通过；**本机无硬件串口设备，HW-008/009/012 真机验证与 E2E-01~13 尚未执行**；设计正文与验收标准不变（AC-TD-01~12 / E2E-01~13 继续作为真机门禁）。
 
 ---
 
@@ -526,7 +528,7 @@ if (strncmp(line, "data:", 5) == 0) {
 typedef enum { ST_BOOT, ST_UNBOUND, ST_SELECT_CHILD, ST_IDLE, ST_LISTENING,
                ST_RECOGNIZING, ST_THINKING, ST_SPEAKING, ST_REST, ST_ERROR } app_state_t;
 ```
-> 完整代码（WiFi/NVS/LVGL/ES8311/ES7210/TLS/multipart/SSE/MP3/孩子选择）已在 `firmware/esp32-terminal/` 提交（Phase 2，TD-008）：**板级驱动复用官方例程 BSP**（`esp32_s3_szp.c/.h`、`format_wav.h`）与官方 `esp-audio-player` 播放方案（见 §5.1 代码复用说明与 `THIRD_PARTY_NOTICES.md`）；自研部分仅应用层；**需安装 ESP-IDF 后编译并在真机验证**（本机当前未装 `idf.py`）。
+> 完整代码（WiFi/NVS/LVGL/ES8311/ES7210/TLS/multipart/SSE/MP3/孩子选择）已在 `firmware/esp32-terminal/` 提交（Phase 2，TD-008）：**板级驱动复用官方例程 BSP**（`esp32_s3_szp.c/.h`、`format_wav.h`）与官方 `esp-audio-player` 播放方案（见 §5.1 代码复用说明与 `THIRD_PARTY_NOTICES.md`）；自研部分仅应用层。**2026-12-20 更新（DOC-134）**：已完成 HW-001~007 代码加固 + 中文字体 `lv_font_chinese_16.c` + `scripts/gen-device-code.py`；ESP-IDF v5.4.5 首次 `idf.py build` 通过（app 1,630,736 B；merged-binary 0x710000 B；0 工程 warning），宿主单测 63 checks；**真机 HW-008/009/012 与 E2E 仍待连接硬件验证**。
 
 ---
 

@@ -34,6 +34,7 @@
 > **终端对话版本设计草案登记（DOC-129，2026-12-15；同日修订：范围纠正为 toC 家庭版）**：doing/100《终端对话版本 · ESP32-S3 硬件接入方案与 SPEC》生成（硬件 LCKFB-SZPI-ESP32-S3-VA / 立创·实战派 ESP32-S3）——初稿误按 toB 校园终端设计，经项目负责人 2026-12-15 纠正后整体重写为 **toC 家庭版**（波波小伙伴；不做 toB 租户绑定/教师端/设备声纹任务/服务端声纹提取）；基于代码实态盘点 toC 对话缺口 G-1~G-10（G-1 无 toC 对话数据归属模型 / G-2 孩子档案非 users 无身份 / G-3 设备→孩子会话令牌缺失 / G-4 toC 监护人同意缺失 / G-5 设备凭证过期无法自愈 / G-6 隐私删除未覆盖对话数据 / G-7 音色偏好值不在 VALID_PERSONAS / G-8 风险家长推送归 TOC-005 冻结 / G-9 toC 绑定验证码页面丢弃前端不可用 / G-10 声纹按租户 1:N 不适用 toC）；推荐 P0 方案：设备 REST+SSE 复用现有对话/安全引擎 + **虚拟平台租户 TOC + 孩子影子用户（profileId=userId，tenant_id=TOC）**（V50 仅向 public.tenants 插入 TOC 保留租户种子，**待项目负责人审批，红线 #3**）+ 新端点 `POST /api/v1/device/dialogue/session`（设备 token 换孩子 2h accessToken）+ `POST /api/v1/device/report/renew`（HMAC 续期）+ `config/pull` 扩展 children/defaultProfileId + 监护人同意留痕 + `TocDataEraser` 隐私删除扩展 + parent-h5 绑定码/音色修复 + 自研 ESP-IDF 固件（先刷官方 xiaozhi `lichuang-dev` 验证硬件）；待拍板 D-01~D-08 见 doing/100 §九；tickets TD-001~TD-010 登记于 §三十七；**2026-12-15 项目负责人「按推荐执行」已拍板全部 D-01~D-08，Phase 1b 服务端 + parent-h5 + 固件 P0 工程已落地（TD-003~007 ✅ / TD-008 🟡 待编译 / TD-009 部分 / TD-002·010 待实施）**。
 > **doing/101 硬件终端后续待办登记（DOC-130，2026-12-19）**：项目负责人指示将硬件终端开发（ESP32-S3，`firmware/esp32-terminal/`）作为后续待办持久化到 `design/doing/101_硬件终端_ESP32-S3_后续实施待办与执行手册.md`（HW-001~013 + 执行手册，见 §三十八）；本次主线为服务端 toC 全流程完善 + 远程服务器部署测试（不在本机部署测试环境）；后续提醒项目负责人启动。
 > **doing/102 toC 儿童陪伴聊天助手升级方案登记（DOC-131，2026-12-19）**：`design/doing/102_toC儿童陪伴聊天助手_升级方案与SPEC.md` 生成——toC 从心理陪伴助手升级为儿童陪伴聊天助手（聊天/知识交流/故事儿歌；不显性心理评估；聊天中自然收集 → 成长观察评估 L0~L4 → 分级处置与预警；儿童输出合规）；Phase A 已实施并远程 UAT 验证（`TOC_001` 陪伴提示词、`TocAssessmentService`/评估 API、`TocGuardianAlertService`、parent-h5 成长观察页）；tickets 见 §三十九；toB 零回归。
+> **硬件终端固件全面实施与首次编译登记（DOC-134，2026-12-20）**：按项目负责人「全面实施 doing/100」指令，完成 doing/101 HW-001~007/010/011——SSE 流式分句 TTS 队列（`sentence_splitter`/`tts_player`）、全角标点/短句合并、`usage_limit` 休息态锁输入、中文字体（Noto Sans SC OFL 子集 16px 1bpp 6,897 字符）+ 中文 UI、未绑定页 deviceCode、SSE 事件补全、通信健壮性（修复 `esp_http_client_perform` 响应捕获为空、任务栈溢出、WiFi 重入、emotionTag 映射等）；ESP-IDF 5.4.5 首次 `idf.py build` 通过（app 1,630,736 B / 4MB 分区 61% 余量，merged-binary 0x710000 B，0 工程 warning）；宿主单测 63 checks、设备码脚本测试 8/8；**仍待连接硬件执行 HW-008/009/012 真机验证与 E2E-01~13**（报告 `reports/hardware-terminal-implementation-2026-12-20.md`）
 > **toC 服务端发布就绪加固与多场景验证登记（DOC-133，TOC-UP-007，2026-12-20）**：按负责人 2026-12-20 指令，深度审计 2C 方案/实现并完整测试、多场景模拟（新增 12 类真实问题全部闭环：禁用账号 refresh 绕过/删除后 token 未失效/隐私删除 Redis 与 device_preferences 残留/跨家庭偏好泄漏/TOC 输出安全事件误通知教师与污染评估/TOC 情绪标签 L2 误报/家长预警去重边界与失败丢预警/设备签名 nonce 重放/入参校验/验证码爆破/周对比同档位判定/匿名 config pull 边界）；后端全量 **2631** 单测全绿；远程 UAT 重建 backend healthy 且 `voice-service` 启动 healthy（DashScope ASR + emotion2vec+ SER），增强 `tests/e2e/toc-device-sim.py --wav` **PASS=64 FAIL=0**（真实 WAV ASR、多孩选择、续期防重放、隐私删除令牌失效/偏好清零等）；TOC 业务表/Redis 残留清零；报告 `reports/toc-release-readiness-2026-12-20.md`；CI 两项既有失败与短信/加密发布门禁已登记待负责人决策。
 >
 > **toC 儿童陪伴 Phase B 服务端实施与远程验证登记（DOC-132，2026-12-19）**：按项目负责人「全面实施 102」指令完成 TOC-UP-006 服务端范围——`AUX_TOC_001` 会话观察提炼（`TocObservationService`，写既有 profile `toc_observations`，无新表/原文）、趋势/月报/完整周报接口（`trends` + `/assessment/weekly`）、孩子侧 L0~L4 `support_guidance` 与 `mode` 会话模式、预警渠道 `sendGuardianAlert`/阿里云专用模板配置/回显开关、隐私与稳定性加固（TOC 跳过学校质量评估、擦除补齐 quality_scores/model_call_logs、TOC 风险不误发教师通知、afterCommit 摘要、画像缺失不复活、LLM HTTP 60s 读超时 + 观察 30s）；发现并修复 5 类真实问题；后端全量 **2600** 单测全绿、远程模拟器 **PASS=46 FAIL=0**、`--keep` 专项核验观察落库与隐私删除无孤立画像；报告 `reports/toc-phase-b-2026-12-19.md`。
@@ -1206,15 +1207,15 @@ _本表由 Agent 维护，每次任务变更时更新。_
 | Ticket | 任务 | 归属 | 状态 |
 |--------|------|------|------|
 | TD-001 | 设计拍板 D-01~D-08（仅 toC 范围/协议/虚拟 TOC 租户模型/同意口径/孩子身份方式/V50 审批/固件仓与触发方式/TOC-004·005 是否解冻） | 项目负责人 | ✅ 已拍板（2026-12-15「按推荐执行」：D-01 仅 toC / D-02 REST+SSE / D-03 虚拟 TOC 租户+影子用户 / D-04 自动留痕同意 / D-05 屏幕选孩子无声纹 / D-06 批准 V50 / D-07 本仓+按键说话 / D-08 保持冻结） |
-| TD-002 | Phase 0 硬件点亮：刷官方 xiaozhi 固件（lichuang-dev）验证屏/触/麦/喇叭/WiFi + 安装 ESP-IDF 5.4 | 项目负责人 | ⏸️ 后续实施（2026-12-19 项目负责人指示硬件终端部分暂缓，转入 doing/101 HW-010；需硬件 + 本机安装 ESP-IDF，红线 #5） |
+| TD-002 | Phase 0 硬件点亮：刷官方 xiaozhi 固件（lichuang-dev）验证屏/触/麦/喇叭/WiFi + 安装 ESP-IDF 5.4 | 项目负责人 | 🟡 ESP-IDF 5.4.5 已安装（2026-12-20 授权，`~/esp/esp-idf` + `~/.espressif`）；官方 xiaozhi 固件点亮与真机串口验证待连接板卡（HW-008/009/012） |
 | TD-003 | V50 迁移：`public.tenants` 插入保留租户 TOC（固定 UUID/active）+ rollback；验证 `EntitlementFilter` 判 STANDARD（含 voice_input） | 后端 | ✅ 已实施并远程验证（V50__toc_platform_tenant.sql + rollback + TocTenant 常量；2026-12-19 远程 UAT 空库 Flyway V1→V50 成功，`public.tenants` 含 `TOC/active`；TOC 孩子会话/对话/权益链路模拟器验证通过） |
 | TD-004 | `TocChildIdentityService`：孩子档案 create/update/delete 同步影子 users（user_id=profileId, tenant=TOC, 昵称/性别/年龄→年级）+ 监护人同意记录（consent_records, guardian_consent）+ 存量 ensure 幂等 | 后端 | ✅ 已实施（TocChildIdentityService + TocFamilyService 联动 + 单测 TocChildIdentityServiceTest） |
 | TD-005 | `TocDataEraser` 隐私删除扩展：删除档案/隐私控制删除全部数据时清除 toC 对话数据（会话/摘要/风险/画像/记忆/同意/影子用户）+ 单测/集成测试 | 后端 | ✅ 已实施 + 远程模拟器验证（TocDataEraser + TocFamilyService/TocPrivacyService 调用 + TocDataEraserTest/TocPrivacyServiceTest；2026-12-19 远程隐私删除后账号 DISABLED/档案擦除/设备解绑/孩子会话被拒/config pull 不再下发 children 验证通过） |
 | TD-006 | `POST /api/v1/device/dialogue/session`（设备 token→FAMILY 绑定→孩子归属校验→2h accessToken）+ `POST /api/v1/device/report/renew`（HMAC 续期）+ `config/pull` 扩展 children/defaultProfileId | 后端 | ✅ 已实施 + 远程验证（DeviceDialogueController/DeviceDialogueService + DeviceService.pullConfig/renewCredentials + RouteCatalog/限流 + 单测；2026-12-19 远程模拟器验证 session/config pull/HMAC renew 轮换/旧 token 失效/跨家庭拒绝均通过；另修复 `JwtTokenProvider` tenantId=null NPE） |
 | TD-007 | 既有 toC 缺口修复：parent-h5 绑定验证码展示/带入（G-9）+ 音色选项对齐 VALID_PERSONAS（G-7）+ 前端测试更新 | 前端 | ✅ 已实施（toc-devices 音色选项/默认值；device/index.tsx 展示并带入验证码；parent-h5 219 测试全绿 + tsc 通过）。**2026-12-19 全流程补强**：toc-devices「绑定新设备」手动输入 11 位设备码（Luhn mod-32 校验）+ 去占位 `SCAN`；device 页 toC 模式跳过配网直达绑定并改走 `createTocBindCode`（原误用校园 `createBindCode`）+ 完成步骤修正；toc-profiles 增加性别字段与「终端设备/隐私控制」导航；verify 页增加波波小伙伴家庭版入口；toC 401 刷新走 refreshToken 且失败跳 `/parent/toc/login`；toc-privacy 删除后清理会话；parent-h5 测试 233 全绿 + tsc + 生产构建通过（含 doing/102 成长观察页） |
-| TD-008 | 固件 MVP（`firmware/esp32-terminal/`）：板级初始化/配网/device link/孩子选择/session/录音 WAV/analyze/chat SSE/TTS MP3 播放/LVGL 状态页 | 固件 | ⏸️ 后续实施（2026-12-19 转入 doing/101 HW-001~013）；原状态：🟡 代码已生成并**复用官方例程 BSP**（`esp32_s3_szp.c/.h` ← 12-speech_recognition、`format_wav.h` ← 04-audio_es7210、官方 `esp-audio-player` 播放配置；依赖版本对齐 LVGL 8.3/esp_lvgl_port 1.4/esp_codec_dev 1.3；`THIRD_PARTY_NOTICES.md` 登记；**2026-12-19 官方网盘 IDF5.4/5.1 例程包逐文件比对一致**：BSP/format_wav.h 去 CRLF 后 SHA-256 相同、依赖版本与官方 dependencies.lock 一致、官方包未附 BSP LICENSE 已登记）；**未编译验证**——本机无 idf.py/硬件，需按 README 首次构建校对 |
-| TD-009 | 联调与测试：设备模拟脚本 + 真机 E2E-01~13 + toB 零回归 + 测试报告 | 全量 | 🟡 部分完成（后端全量单测 **2631** 全绿（2026-12-20 发布就绪加固后）、parent-h5 **233** + tsc + 构建全绿；**2026-12-20 `tests/e2e/toc-device-sim.py --wav` 在远程 UAT（https://yun.gxjugu.com）PASS=64 FAIL=0**（注册/refresh/档案校验/设备上线绑定/偏好/多孩选择/跨家庭隔离/voice WAV 真实 ASR/dialogue session/SSE/TTS/成长观察评估/趋势/周报/mode/RED 风险/签名续期防重放/隐私删除后令牌失效、偏好与 Redis 清理）；真实 DeepSeek 回复已复测通过；voice-service 已启动 healthy 并补测；真机 E2E-01~13 随 doing/101 暂缓） |
-| TD-010 | 发布（试点）：服务端发布（V50+后端+parent-h5）+ 固件版本冻结/刷机 + 家庭现场 SOP | 全量 | 🟡 远程 UAT 已部署（2026-12-19：远程服务器 `/guju/mindsafe` 独立项目 `mindsafe` 新库 V1→V50、backend/tts/parent-h5 上线、nginx 仅恢复 `/api/`+`/parent/` 片段；模拟器 35/35（Phase A）；**Phase B 服务端于 2026-12-19 部署远程 UAT，模拟器 PASS=46 FAIL=0（报告 `reports/toc-phase-b-2026-12-19.md`）**；真实 DeepSeek 对话已复测通过；未完成：生产数据未恢复（生产仍下线）、固件发布随 doing/101 暂缓；**2026-12-20 发布就绪加固（TOC-UP-007/DOC-133）：backend 重建 healthy、voice-service 启动 healthy 并实测 `/voice/analyze` 真实 ASR/SER、增强模拟器 PASS=64 FAIL=0、TOC 测试数据与 Redis/偏好残留清零；CI 两项既有失败/短信与加密门禁待负责人决策** |
+| TD-008 | 固件 MVP（`firmware/esp32-terminal/`）：板级初始化/配网/device link/孩子选择/session/录音 WAV/analyze/chat SSE/TTS MP3 播放/LVGL 状态页 | 固件 | ✅ 代码与首次编译完成（2026-12-20，DOC-134）：复用官方 BSP `esp32_s3_szp.c/.h` + `format_wav.h` + esp-audio-player；HW-001~007 全部实施（流式分句 TTS 队列/全角标点/休息态锁输入/中文字体+中文 UI/deviceCode 页/事件补全/通信健壮性）；修复 `esp_http_client_perform` 响应捕获为空、16KB JSON 栈缓冲、WiFi 重入、emotionTag 映射等缺陷；ESP-IDF 5.4.5 `idf.py build` 通过（app 1,630,736 B / 4MB 61% 余量，merged-bin 0x710000 B，0 工程 warning）；宿主单测 63 checks、设备码脚本 8/8；**真机录音/播放/E2E 待连接硬件** |
+| TD-009 | 联调与测试：设备模拟脚本 + 真机 E2E-01~13 + toB 零回归 + 测试报告 | 全量 | 🟡 部分完成（后端全量单测 **2631** 全绿（2026-12-20 发布就绪加固后）、parent-h5 **233** + tsc + 构建全绿；**2026-12-20 `tests/e2e/toc-device-sim.py --wav` 在远程 UAT（https://yun.gxjugu.com）PASS=64 FAIL=0**（注册/refresh/档案校验/设备上线绑定/偏好/多孩选择/跨家庭隔离/voice WAV 真实 ASR/dialogue session/SSE/TTS/成长观察评估/趋势/周报/mode/RED 风险/签名续期防重放/隐私删除后令牌失效、偏好与 Redis 清理）；真实 DeepSeek 回复已复测通过；voice-service 已启动 healthy 并补测；真机 E2E-01~13 随 doing/101 暂缓；**2026-12-20 固件宿主单测 63 checks + 设备码脚本测试 8/8 + 首次编译通过（DOC-134）；真机 E2E-01~13 待连接硬件执行**） |
+| TD-010 | 发布（试点）：服务端发布（V50+后端+parent-h5）+ 固件版本冻结/刷机 + 家庭现场 SOP | 全量 | 🟡 远程 UAT 已部署（2026-12-19：远程服务器 `/guju/mindsafe` 独立项目 `mindsafe` 新库 V1→V50、backend/tts/parent-h5 上线、nginx 仅恢复 `/api/`+`/parent/` 片段；模拟器 35/35（Phase A）；**Phase B 服务端于 2026-12-19 部署远程 UAT，模拟器 PASS=46 FAIL=0（报告 `reports/toc-phase-b-2026-12-19.md`）**；真实 DeepSeek 对话已复测通过；未完成：生产数据未恢复（生产仍下线）、固件发布随 doing/101 暂缓；**2026-12-20 发布就绪加固（TOC-UP-007/DOC-133）：backend 重建 healthy、voice-service 启动 healthy 并实测 `/voice/analyze` 真实 ASR/SER、增强模拟器 PASS=64 FAIL=0、TOC 测试数据与 Redis/偏好残留清零；CI 两项既有失败/短信与加密门禁待负责人决策**；**2026-12-20 固件全面实施（DOC-134）：HW-001~007/010/011 完成，ESP-IDF 5.4.5 首次编译通过、app 1,630,736 B、merged-binary 0x710000 B；真机 HW-008/009/012 与 E2E-01~13 待连接硬件** |
 
 > 执行顺序：TD-001 → TD-002（可与 TD-003~007 并行）→ TD-003/004/005/006/007 → TD-008 → TD-009 → TD-010。TOC-004 成长报告 / TOC-005 家长风险推送保持冻结（D-08）。
 > **2026-12-19 调整**：项目负责人指示硬件终端部分作为后续待办暂缓实施 → 设计/手册落入 `design/doing/101_硬件终端_ESP32-S3_后续实施待办与执行手册.md`（DOC-130），tickets 登记见 §三十八；本次主线为**服务端 toC 全流程开发完善 + 远程服务器部署测试**（不在本机部署测试环境）。
@@ -1222,27 +1223,27 @@ _本表由 Agent 维护，每次任务变更时更新。_
 
 ---
 
-## 三十八、硬件终端 · ESP32-S3 后续实施待办 ticket（2026-12-19，doing/101 登记；⏸️ 暂缓）
+## 三十八、硬件终端 · ESP32-S3 后续实施待办 ticket（2026-12-19 登记，2026-12-20 启动实施；DOC-134）
 
-> 登记说明：设计/执行手册单一事实源 `design/doing/101_硬件终端_ESP32-S3_后续实施待办与执行手册.md`（DOC-130）；验收 AC-TD-01~12 / E2E-01~13 定义沿用 doing/100。**提醒义务**：服务端 toC 全流程开发完成并远程部署测试后，项目负责人需被提醒启动本批待办（启动前确认 ESP-IDF 安装授权，红线 #5）。
+> 登记说明：设计/执行手册单一事实源 `design/doing/101_硬件终端_ESP32-S3_后续实施待办与执行手册.md`（DOC-130）；验收 AC-TD-01~12 / E2E-01~13 定义沿用 doing/100。**2026-12-20 项目负责人指令「全面实施 doing/100」并授权 ESP-IDF 安装（红线 #5）**；除真机项外已完成，剩余待连接硬件。
 
 | Ticket | 任务 | 优先级 | 状态 |
 |--------|------|--------|------|
-| HW-001 | SSE 流式分句 TTS 队列（token 回调抽句→队列→播放任务） | P0 | ⬜ 待实施（doing/101 §2） |
-| HW-002 | 分句标点修复（全角 `！？；`、误切 `、`、≥6 字合并短句） | P0 | ⬜ 待实施 |
-| HW-003 | `usage_limit` 休息态禁用录音输入（AC-TD-09） | P0 | ⬜ 待实施 |
-| HW-004 | 中文字体（LVGL 子集）+ 中文 UI 文案 | P0 | ⬜ 待实施（试点前必须） |
-| HW-005 | 未绑定页显示 deviceCode + 绑定入口联动 | P0 | ⬜ 待实施 |
-| HW-006 | SSE 事件补全（usage_warning/error/risk hug 音量/TTS 重试） | P1 | ⬜ 待实施 |
-| HW-007 | 通信健壮性（config pull 401 renew、心跳失败、SSE 读退出） | P1 | ⬜ 待实施 |
-| HW-008 | 录音格式/通道真机验证（`raw[3*i]` / 位宽） | 真机 | ⬜ 待实施 |
-| HW-009 | 播放链路真机验证（tts.mp3/PA/采样率切回） | 真机 | ⬜ 待实施 |
-| HW-010 | 安装 ESP-IDF 5.4（红线 #5 授权） | 阻塞 | ⬜ 待实施 |
-| HW-011 | 首次编译 / menuconfig / deviceCode 生成（DeviceCodeUtil） | 阻塞 | ⬜ 待实施 |
-| HW-012 | 烧录 + 真机 E2E-01~13（依赖服务端远程环境） | 联调 | ⬜ 待实施 |
-| HW-013 | 固件冻结 / merged-binary / 刷机 SOP | 发布 | ⬜ 待实施 |
+| HW-001 | SSE 流式分句 TTS 队列（token 回调抽句→队列→播放任务） | P0 | ✅ 已完成（2026-12-20，DOC-134：sentence_splitter + tts_player 播放任务） |
+| HW-002 | 分句标点修复（全角 `！？；`、误切 `、`、≥6 字合并短句） | P0 | ✅ 已完成（宿主单测 8 组分句用例覆盖） |
+| HW-003 | `usage_limit` 休息态禁用录音输入（AC-TD-09） | P0 | ✅ 已完成（休息锁+次日 CST/重启解锁+引导语 TTS；待真机 E2E-08） |
+| HW-004 | 中文字体（LVGL 子集）+ 中文 UI 文案 | P0 | ✅ 已完成（Noto Sans SC OFL 16px 1bpp 6,897 字符 + 全中文 UI；覆盖校验通过） |
+| HW-005 | 未绑定页显示 deviceCode + 绑定入口联动 | P0 | ✅ 已完成（未绑定页展示 11 位设备码+家长端绑定指引；无档案/多孩选择/翻页） |
+| HW-006 | SSE 事件补全（usage_warning/error/risk hug 音量/TTS 重试） | P1 | ✅ 已完成（事件处理 + TTS 重试 1 次 + risk hug 压音量/不显示 content） |
+| HW-007 | 通信健壮性（config pull 401 renew、心跳失败、SSE 读退出） | P1 | ✅ 已完成（另修复 perform 响应捕获为空/栈缓冲/WiFi 重入/emotionTag 映射等） |
+| HW-008 | 录音格式/通道真机验证（`raw[3*i]` / 位宽） | 真机 | ⏳ 待连接硬件 |
+| HW-009 | 播放链路真机验证（tts.mp3/PA/采样率切回） | 真机 | ⏳ 待连接硬件 |
+| HW-010 | 安装 ESP-IDF 5.4（红线 #5 授权） | 阻塞 | ✅ 已完成（2026-12-20 授权安装 v5.4.5 到 ~/esp/esp-idf） |
+| HW-011 | 首次编译 / menuconfig / deviceCode 生成（DeviceCodeUtil） | 阻塞 | ✅ 已完成（gen-device-code.py + 8/8；idf.py build 通过 app 1,630,736 B；merged-binary 0x710000 B） |
+| HW-012 | 烧录 + 真机 E2E-01~13（依赖服务端远程环境） | 联调 | ⏳ 待连接硬件 |
+| HW-013 | 固件冻结 / merged-binary / 刷机 SOP | 发布 | 🟡 部分（merged-binary 已生成+SOP 已文档化；待 HW-012 后冻结） |
 
-> 执行顺序：HW-010（授权安装）→ HW-001~007 → HW-011 → HW-008/009 真机验证 → HW-012（联调 E2E）→ HW-013（发布）。详见 doing/101 §3 执行手册。
+> 执行顺序：HW-010（授权安装）→ HW-001~007 → HW-011 → HW-008/009 真机验证 → HW-012（联调 E2E）→ HW-013（发布）。详见 doing/101 §3 执行手册与 `reports/hardware-terminal-implementation-2026-12-20.md`。
 
 ---
 

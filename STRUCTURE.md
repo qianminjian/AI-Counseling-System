@@ -58,7 +58,7 @@ AI-Counseling-System/
   - `TASK-TRACKER.md` — 任务跟踪表（文档整合任务 + MVP 开发任务 + 决策/风险/里程碑）
   - `01_系统概述与产品功能说明.md` ~ `15_自动化测试设计.md` — **14 份合并设计文档（md 格式，当前单一事实源：01–13、15）**：01 概述/02 数据库/03 技术架构/04 部署/05 测试/06 配置与外部服务/07 商业化合规/08 概要设计（三端+接口）/09 学生端上卷（对话引擎与安全）/10 学生端下卷（个性化与情感交互）/11 老师端/12 家长端/13 领域词汇表/15 自动化测试设计；每份含合并来源标注与任务归口总表
   - `his/` — **历史设计文档归档**（50 份旧编号文档 + 已合并的 doing 子文档，只读溯源，编号对照见 DESIGN-OVERVIEW §二）
-  - `doing/` — **进行中子设计文档**（独立主题文档，编号接续 01-57 如 `58_xxx.md`；开发期只迭代本区，14 份主文档冻结；开发完成由开发人员主动发起「合并设计文档」，仅并入最终态后归档 his，规则见 `.qoder/rules/design-document-management.md`）。**当前进行中**：`doing/100`（终端对话版本 ESP32-S3，DOC-129）、`doing/101`（硬件终端后续实施待办与执行手册，DOC-130，⏸️ 暂缓）、`doing/102`（toC 儿童陪伴聊天助手升级方案与 SPEC，DOC-131，Phase A 已实施）
+  - `doing/` — **进行中子设计文档**（独立主题文档，编号接续 01-57 如 `58_xxx.md`；开发期只迭代本区，14 份主文档冻结；开发完成由开发人员主动发起「合并设计文档」，仅并入最终态后归档 his，规则见 `.qoder/rules/design-document-management.md`）。**当前进行中**：`doing/100`（终端对话版本 ESP32-S3，DOC-129）、`doing/101`（硬件终端后续实施待办与执行手册，DOC-130/134，🚧 2026-12-20 已启动：HW-001~007/010/011 完成并首次编译通过，HW-008/009/012 真机待硬件）、`doing/102`（toC 儿童陪伴聊天助手升级方案与 SPEC，DOC-131/132/133，Phase A/B+加固已实施）
   - `frozen/` — **冻结区**（真正冻结的远期任务，触发条件未到不实施、不合并，待后续开发时整合）：34 量表数字化/38 计费配额/39 画像量化与 AB 实验/40 水平扩展/41 信创适配/42 部署架构升级/43 家长端小程序化/58 转人工与安全模式/59 量表施测/60 商用合规备案/61 外部服务接入/62 研究数据脱敏/73 实体机器人/87 LLM 成本跟踪/88 企微告警推送/89 toC 数据链路/90 声纹向量化/91 平台表 schema 边界/92 前端 DTO 生成器/93 学校初始化写路径收敛（20 份，2026-12-15 对齐）
   - `*-PLAN.md` — Plan Mode 产出的执行计划（按 design-persistence.md §6 硬性要求）
   - `demo/` — 交互原型（独立 HTML Demo，供设计选型/现场预览，不参与前端构建，与旧 design/19 界面详设配套）
@@ -283,8 +283,8 @@ prompts/
 
 ### 2.15 `firmware/` — 硬件终端固件
 
-- **存什么**：`firmware/esp32-terminal/` — toC 家庭版终端（LCKFB-SZPI-ESP32-S3-VA，立创·实战派 ESP32-S3）ESP-IDF 固件工程；设计与协议见 `design/doing/100_终端对话版本_ESP32-S3硬件接入方案与SPEC.md`；**2026-12-19 起硬件终端暂缓实施**，后续待办/执行手册见 `design/doing/101_硬件终端_ESP32-S3_后续实施待办与执行手册.md`（DOC-130，HW-001~013）；toC 对话定位升级见 `design/doing/102`（固件文案适配随 doing/101）。官方 BSP 复用与依赖版本已与官方 IDF5.4 例程包核对一致（见 `firmware/esp32-terminal/THIRD_PARTY_NOTICES.md`）
-- **规则**：固件与后端接口契约以 doing/100 §4.4 为准；改动涉及服务端接口/设备码/协议时同步更新 doing/100；构建依赖见 `main/idf_component.yml`，构建/烧录说明见 `firmware/esp32-terminal/README.md`；不得在固件中硬编码学生数据/密钥（deviceToken/deviceSecret 存 NVS）
+- **存什么**：`firmware/esp32-terminal/` — toC 家庭版终端（LCKFB-SZPI-ESP32-S3-VA，立创·实战派 ESP32-S3）ESP-IDF 固件工程；设计与协议见 `design/doing/100_终端对话版本_ESP32-S3硬件接入方案与SPEC.md`；待办/执行手册见 `design/doing/101_硬件终端_ESP32-S3_后续实施待办与执行手册.md`（DOC-130，HW-001~013）；toC 对话定位升级见 `design/doing/102`。**2026-12-20 启动实施（DOC-134）**：HW-001~007/010/011 完成，ESP-IDF 5.4.5 首次编译通过（`build/` 与 `managed_components/` 构建产物已 gitignore；`main/lv_font_chinese_16.c` 为 OFL 字体子集，`tests/` 为宿主单测与 `run_host_tests.sh`）；HW-008/009/012 真机待硬件。官方 BSP 复用与依赖版本已与官方 IDF5.4 例程包核对一致（见 `firmware/esp32-terminal/THIRD_PARTY_NOTICES.md`）
+- **规则**：固件与后端接口契约以 doing/100 §4.4 为准；改动涉及服务端接口/设备码/协议时同步更新 doing/100；构建依赖见 `main/idf_component.yml`，构建/烧录说明见 `firmware/esp32-terminal/README.md`；不得在固件中硬编码学生数据/密钥（deviceToken/deviceSecret 存 NVS）；纯 C 协议模块（`sentence_splitter`/`protocol_utils`/`sse_parser`/`wav`）改动后运行 `firmware/esp32-terminal/tests/run_host_tests.sh`；设备码生成/校验用 `scripts/gen-device-code.py`（与后端 DeviceCodeUtil 同源）
 
 ---
 
@@ -329,4 +329,5 @@ prompts/
 | 2026-07-29 | 幽灵项清偿收尾：上条修订声称完成但正文残留未改——pnpm 命令/workspace 表述改 npm（三应用各自独立管理）、redis.conf 幽灵条目删除、counseling-tenant 多租户迁移执行器表述改为 tenant_template 共享 schema 事实、§2.9 deploy/ 树补齐实际文件 | 审计复核发现变更记录虚标（声称已改实际未改），如实补完 |
 | 2026-07-28 | 设计文档整体规整：§2.2 全面更新——58 份旧文档合并为 **12 份合并文档**（01 概述/02 数据库/03 架构/04 部署/05 测试/06 配置/07 商业化合规/08 概要/09 学生端上卷/10 学生端下卷/11 老师端/12 家长端），旧文档（50 份）归档 `design/his/`，frozen/（34/38-43/58）不合并待后续整合；§2.5/§2.10/§2.12/§2.14 旧编号引用全部更新为新合并文档编号 | 用户指令：设计文档整体规整（合并分类、最终设计方法输出、旧文档归档、冻结文档不动） |
 | 2026-07-29 | doc/ 根目录 15 份原始 docx + README.md 全量归档至 `doc/his/`（git mv），doc/ 仅存 his/；§1 目录树/§2.1/§2.2/§2.2.1 同步 | 用户指令：doc/ 文档全部归档至 his/，废弃作历史材料 |
+| 2026-12-20 | 硬件终端固件实施（DOC-134）：firmware/esp32-terminal 新增 sentence_splitter/protocol_utils/tts_player/lv_font_chinese_16/tests、scripts/gen-device-code.py、tests/unit/scripts/gen-device-code-test.sh；.gitignore 增 ESP-IDF 构建产物；§2.15 firmware 状态更新（HW-001~007/010/011 完成、首次编译通过；HW-008/009/012 真机待硬件） | 项目负责人 2026-12-20 指令：全面实施 doing/100 |
 | 2026-12-19 | 登记 doing/100（DOC-129 终端对话版本 ESP32-S3）、doing/101（DOC-130 硬件终端后续实施待办与执行手册，⏸️ 暂缓）、doing/102（DOC-131 toC 儿童陪伴聊天助手升级方案与 SPEC，Phase A 已实施）；§2.2 doing 状态、§2.7 新增 `tests/e2e/toc-device-sim.py`、§2.15 firmware 后续实施指引更新 | 项目负责人 2026-12-19 指令：硬件终端待办持久化；服务端 toC 全流程完善与远程 UAT 部署；toC 陪伴聊天助手升级；全面文档同步 |
