@@ -26,6 +26,7 @@ const mockPrivacyOverview = vi.fn(() => Promise.resolve({
   dataRetentionNote: '删除后数据不可恢复（TOC-007）',
 }))
 const mockDeletePrivacy = vi.fn(() => Promise.resolve({ unboundDevices: 1, deletedProfiles: 2, accountStatus: 'DISABLED' }))
+const mockClearTocSession = vi.fn()
 type MockPrefs = { deviceCode: string; volume?: number; voicePersona?: string; dialoguePref?: string }
 type MockPrefsResponse = { deviceCode: string; volume: number; voicePersona: string; dialoguePref: string }
 const mockGetPrefs = vi.fn<(...args: unknown[]) => Promise<MockPrefs>>(() => Promise.resolve({ deviceCode: 'K7M2P9XW4AQ' }))
@@ -55,7 +56,7 @@ vi.mock('../services/toc', () => ({
   getTocPrivacyOverview: (...a: unknown[]) => mockPrivacyOverview(...a),
   deleteTocPrivacyData: (...a: unknown[]) => mockDeletePrivacy(...a),
   saveTocSession: vi.fn(),
-  clearTocSession: vi.fn(),
+  clearTocSession: (...a: unknown[]) => mockClearTocSession(...a),
 }))
 
 import TocLoginPage from '../pages/toc-login/index'
@@ -508,6 +509,8 @@ describe('toC 家庭设备页（TOC-003）', () => {
 describe('toC 隐私控制页（TOC-007）', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    mockReLaunch.mockReset()
+    mockClearTocSession.mockReset()
   })
 
   it('数据清单：展示账号/档案数/设备数', async () => {
@@ -541,13 +544,63 @@ describe('toC 隐私控制页（TOC-007）', () => {
     expect(await screen.findByText(/数据已删除且不可恢复/)).toBeInTheDocument()
   })
 
-  it('删除失败：显示错误消息', async () => {
+  it('删除成功：清空本地会话并跳转登录页（TOC-007 设计行为）', async () => {
+    render(<TocPrivacyPage />)
+    await screen.findByText(/孩子档案：2 个/)
+    fireEvent.click(screen.getAllByText('删除全部数据')[1])
+    fireEvent.click(screen.getByText('确认删除'))
+    await waitFor(() => expect(mockClearTocSession).toHaveBeenCalled())
+    await waitFor(() => expect(mockReLaunch).toHaveBeenCalledWith({ url: '/pages/toc-login/index' }))
+  })
+
+  it('删除成功但跳转失败：不误报删除失败、隐藏删除入口并支持重试登录跳转', async () => {
+    mockReLaunch.mockRejectedValueOnce(new Error('导航失败'))
+    render(<TocPrivacyPage />)
+    await screen.findByText(/孩子档案：2 个/)
+    fireEvent.click(screen.getAllByText('删除全部数据')[1])
+    fireEvent.click(screen.getByText('确认删除'))
+    expect(await screen.findByText(/数据已删除且不可恢复/)).toBeInTheDocument()
+    expect(await screen.findByText(/页面跳转失败/)).toBeInTheDocument()
+    expect(screen.queryByText('删除失败')).not.toBeInTheDocument()
+    expect(screen.queryByText('删除全部数据')).not.toBeInTheDocument()
+    expect(mockDeletePrivacy).toHaveBeenCalledTimes(1)
+    expect(mockClearTocSession).toHaveBeenCalled()
+    fireEvent.click(screen.getByText('前往登录页'))
+    await waitFor(() => expect(mockReLaunch).toHaveBeenCalledTimes(2))
+    expect(mockDeletePrivacy).toHaveBeenCalledTimes(1)
+    expect(screen.queryByText(/页面跳转失败/)).not.toBeInTheDocument()
+  })
+
+  it('删除成功但 clearTocSession 抛异常（适配器异常路径）：不误报删除失败、不自动跳转并可重试', async () => {
+    // 仅覆盖 clearTocSession 同步抛出异常的适配器路径；H5 sessionStorageImpl.remove 静默吞错无法可靠检测
+    mockClearTocSession.mockImplementationOnce(() => { throw new Error('storage error') })
+    render(<TocPrivacyPage />)
+    await screen.findByText(/孩子档案：2 个/)
+    fireEvent.click(screen.getAllByText('删除全部数据')[1])
+    fireEvent.click(screen.getByText('确认删除'))
+    expect(await screen.findByText(/数据已删除且不可恢复/)).toBeInTheDocument()
+    expect(await screen.findByText(/本地登录状态清理失败/)).toBeInTheDocument()
+    expect(screen.queryByText('删除失败')).not.toBeInTheDocument()
+    expect(screen.queryByText('删除全部数据')).not.toBeInTheDocument()
+    expect(mockDeletePrivacy).toHaveBeenCalledTimes(1)
+    expect(mockReLaunch).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByText('重试清理并前往登录页'))
+    await waitFor(() => expect(mockClearTocSession).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(mockReLaunch).toHaveBeenCalledWith({ url: '/pages/toc-login/index' }))
+    expect(mockDeletePrivacy).toHaveBeenCalledTimes(1)
+    expect(screen.queryByText(/本地登录状态清理失败/)).not.toBeInTheDocument()
+  })
+
+  it('删除失败：显示错误消息且不清会话、不跳登录、不误报成功', async () => {
     mockDeletePrivacy.mockRejectedValueOnce(new Error('删除失败'))
     render(<TocPrivacyPage />)
     await screen.findByText(/孩子档案：2 个/)
     fireEvent.click(screen.getAllByText('删除全部数据')[1])
     fireEvent.click(screen.getByText('确认删除'))
     expect(await screen.findByText('删除失败')).toBeInTheDocument()
+    expect(screen.queryByText(/数据已删除且不可恢复/)).not.toBeInTheDocument()
+    expect(mockClearTocSession).not.toHaveBeenCalled()
+    expect(mockReLaunch).not.toHaveBeenCalled()
   })
 
   it('数据加载失败：显示错误消息', async () => {
