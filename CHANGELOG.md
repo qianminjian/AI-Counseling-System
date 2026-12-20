@@ -2,6 +2,7 @@
 
 ### 代码与测试
 
+- fix(toc): 2026-12-20 toC 隐私控制页删除后跳转与失败处理修复（TOC-UP-011，DOC-139）：删除成功后隐藏删除入口、清本地会话并跳转登录页（原旧页未跳转）；删除请求失败不清会话/不跳转/不误报成功；跳转拒绝不误报删除失败并可重试；`clearTocSession` 同步抛异常显示清理失败警告并可重试（H5 存储静默失败不可检测限制已记录）；隔离 mktemp 副本完全 mock 红测→定向 46 + 全量 28 文件 250 测试 + tsc + build 全绿；无后端/API/schema 变更；未推送/部署/发布
 - fix(toc): 2026-12-20 toC 家长端设备偏好面板修复（TOC-UP-010，DOC-138）：parent-h5 `toc-devices` 展开偏好时加载已保存 GET（原从未调用 GET、始终以默认值保存覆盖），按后端语义区分无偏好（10003 + `该设备无偏好设置`）与加载失败（失败禁用保存防默认值覆盖），请求序号防迟到 GET/旧保存响应污染新面板，同设备并发保存去重/保存期间锁定草稿/重开等待在途 PUT 后 GET；隔离 mktemp 副本红测→定向 43 + 全量 28 文件 247 测试 + tsc + build 全绿；无后端/API/schema 变更；未推送/部署/发布
 - test(contract): 2026-12-20 刷新 OpenAPI 契约快照（TOC-UP-009，DOC-137）：隔离本机非生产后端由实际控制器 `/api-docs` 重新生成 `frontend/student-h5/src/__contract__/openapi.json`（121 paths/93 schemas → 192 paths/139 schemas，+71/-0，补齐 ToC/设备/家长端点）；`ContractOpenApiIT` 以 `mvn -o` 离线通过 5/5；student-h5 新增防过期断言（先红后绿），全量 78 文件 976 测试 + tsc 全绿；未连接生产/真实数据、未安装软件/配置凭据、未推送/部署/发布
 - feat(toc): 2026-12-20 toC 家长端成长观察趋势/周报展示（TOC-UP-008，DOC-136）：parent-h5 新增 `tocAssessmentWeekly` 端点/类型/服务，成长观察页并行加载并展示近 4 周变化（周对比/4 周桶/30 天月报/观察条数）与本周成长周报（周期/highlights/持续兴趣/新发现兴趣），周报失败局部降级；parent-h5 28 文件 236 测试 + tsc + build 全绿
@@ -19,6 +20,7 @@
 
 ### 文档
 
+- docs: 2026-12-20 toC 隐私控制页删除后跳转修复报告（TOC-UP-011，`reports/toc-privacy-post-delete-navigation-2026-12-20.md`）+ 同步 TASK-TRACKER、BEACON、design/12、design/05、发布就绪报告与 CHANGELOG
 - docs: 2026-12-20 toC 设备偏好面板修复报告（TOC-UP-010，`reports/toc-preference-panel-fix-2026-12-20.md`）+ 同步 TASK-TRACKER、BEACON、design/12、design/05、发布就绪报告与 CHANGELOG
 - docs: 2026-12-20 OpenAPI 契约快照刷新报告（TOC-UP-009，`reports/openapi-snapshot-refresh-2026-12-20.md`）+ 同步 TASK-TRACKER、BEACON、design/05、toc-parent-trends-weekly、toc-release-readiness、toc-full-flow 与 CHANGELOG
 - docs: 2026-12-20 toC 家长端成长观察趋势/周报展示报告（TOC-UP-008，`reports/toc-parent-trends-weekly-2026-12-20.md`）+ 同步 doing/102、TASK-TRACKER、BEACON、DESIGN-OVERVIEW、design/12、发布就绪报告与 README/CHANGELOG
