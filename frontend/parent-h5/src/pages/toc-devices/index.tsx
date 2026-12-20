@@ -4,10 +4,11 @@
  * 家庭账号绑定设备列表（FAMILY 绑定）+ 解绑 + 远程管理偏好（音量/音色/对话偏好，
  * 设备端配置拉取时下发）；绑定入口引导扫码配置页（CFG-010 联动）。
  */
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { View, Text, Button, Input } from '@tarojs/components'
 import Taro from '@tarojs/taro'
-import { listTocDevices, tocUnbindDevice, setTocPreferences, type TocDeviceItem } from '../../services/device'
+import { listTocDevices, tocUnbindDevice, getTocPreferences, setTocPreferences, type TocDeviceItem } from '../../services/device'
+import { ApiError } from '../../../../shared/src/auth-transport/apiError'
 import { validateDeviceCode } from '../../utils/deviceBind'
 import './index.scss'
 
@@ -21,6 +22,13 @@ const VOLUME_OPTIONS = [30, 60, 80]
 // doing/100 G-7：对齐后端 VoicePersonaResolver.VALID_PERSONAS（原 qingyu/xiaobobo 非法值会被回落忽略）
 const VOICE_OPTIONS = ['xiaoxing', 'bobo', 'yueliang', 'xiaotaiyang']
 const DIALOGUE_OPTIONS = ['gentle', 'energetic']
+const DEFAULT_PREFS = { volume: 60, voicePersona: 'xiaoxing', dialoguePref: 'gentle' } as const
+type PrefLoadState = 'loading' | 'ready' | 'error'
+
+/** 「该设备无偏好设置」= 后端 RESOURCE_NOT_FOUND(10003) + 特定业务文案；其余错误一律视为加载失败，避免用默认值误覆盖已有偏好 */
+function isNoPreferencesError(error: unknown): boolean {
+  return error instanceof ApiError && error.code === 10003 && error.message.includes('无偏好设置')
+}
 
 export default function TocDevicesPage() {
   const [devices, setDevices] = useState<TocDeviceItem[]>([])
@@ -31,6 +39,10 @@ export default function TocDevicesPage() {
   const [voicePersona, setVoicePersona] = useState('xiaoxing')
   const [dialoguePref, setDialoguePref] = useState('gentle')
   const [prefMsg, setPrefMsg] = useState('')
+  const [saving, setSaving] = useState(false)
+  const [prefLoadState, setPrefLoadState] = useState<PrefLoadState>('loading')
+  const prefRequestSeq = useRef(0)
+  const pendingSavesRef = useRef<Map<string, Promise<void>>>(new Map())
   // 绑定新设备入口（手动输入 11 位设备码）
   const [showBindEntry, setShowBindEntry] = useState(false)
   const [deviceCodeInput, setDeviceCodeInput] = useState('')
@@ -57,18 +69,86 @@ export default function TocDevicesPage() {
     }
   }
 
+  useEffect(() => () => {
+    prefRequestSeq.current += 1
+  }, [])
+
+  const loadPreferences = useCallback(async (deviceCode: string, requestSeq: number) => {
+    // 同一设备旧保存尚在途时，等待其结束再 GET，避免先读到旧值并被后续 PUT 反超
+    const pendingSave = pendingSavesRef.current.get(deviceCode)
+    if (pendingSave) {
+      await pendingSave.catch(() => undefined)
+      if (prefRequestSeq.current !== requestSeq) return
+    }
+    try {
+      const prefs = await getTocPreferences(deviceCode)
+      if (prefRequestSeq.current !== requestSeq) return
+      setVolume(typeof prefs.volume === 'number' ? prefs.volume : DEFAULT_PREFS.volume)
+      setVoicePersona(prefs.voicePersona || DEFAULT_PREFS.voicePersona)
+      setDialoguePref(prefs.dialoguePref || DEFAULT_PREFS.dialoguePref)
+      setPrefLoadState('ready')
+    } catch (e) {
+      if (prefRequestSeq.current !== requestSeq) return
+      if (isNoPreferencesError(e)) {
+        setVolume(DEFAULT_PREFS.volume)
+        setVoicePersona(DEFAULT_PREFS.voicePersona)
+        setDialoguePref(DEFAULT_PREFS.dialoguePref)
+        setPrefLoadState('ready')
+        return
+      }
+      setPrefLoadState('error')
+    }
+  }, [])
+
   const togglePref = (deviceCode: string) => {
-    setPrefOpen((cur) => (cur === deviceCode ? '' : deviceCode))
+    prefRequestSeq.current += 1
+    const requestSeq = prefRequestSeq.current
+    setSaving(false)
+    if (prefOpen === deviceCode) {
+      setPrefOpen('')
+      setPrefMsg('')
+      return
+    }
+    setPrefOpen(deviceCode)
     setPrefMsg('')
+    setPrefLoadState('loading')
+    setVolume(DEFAULT_PREFS.volume)
+    setVoicePersona(DEFAULT_PREFS.voicePersona)
+    setDialoguePref(DEFAULT_PREFS.dialoguePref)
+    void loadPreferences(deviceCode, requestSeq)
+  }
+
+  const editPref = (deviceCode: string, apply: () => void) => {
+    // 保存期间锁定草稿编辑：避免旧请求的成功提示让尚未保存的新草稿看起来已保存
+    if (pendingSavesRef.current.has(deviceCode)) return
+    apply()
   }
 
   const handleSavePref = async (deviceCode: string) => {
-    try {
-      await setTocPreferences(deviceCode, { volume, voicePersona, dialoguePref })
-      setPrefMsg('偏好已保存，设备下次拉取配置时生效')
-    } catch (e) {
-      setPrefMsg(e instanceof Error ? e.message : '保存失败')
-    }
+    if (prefLoadState !== 'ready') return
+    // 同一设备禁止并发保存：避免重复 PUT 乱序导致服务端最终值落后于页面最后一次选择
+    if (pendingSavesRef.current.has(deviceCode)) return
+    const requestSeq = prefRequestSeq.current
+    setSaving(true)
+    const savePromise = (async () => {
+      try {
+        await setTocPreferences(deviceCode, { volume, voicePersona, dialoguePref })
+        if (prefRequestSeq.current === requestSeq) {
+          setPrefMsg('偏好已保存，设备下次拉取配置时生效')
+        }
+      } catch (e) {
+        if (prefRequestSeq.current === requestSeq) {
+          setPrefMsg(e instanceof Error ? e.message : '保存失败')
+        }
+      } finally {
+        pendingSavesRef.current.delete(deviceCode)
+        if (prefRequestSeq.current === requestSeq) {
+          setSaving(false)
+        }
+      }
+    })()
+    pendingSavesRef.current.set(deviceCode, savePromise)
+    await savePromise
   }
 
   // 绑定入口：设备屏幕显示 11 位设备码，家长可手动输入（主路径）；扫码机身二维码则直接打开 /p/1/{deviceCode}
@@ -134,13 +214,19 @@ export default function TocDevicesPage() {
               </View>
               {prefOpen === d.deviceCode ? (
                 <View className='toc-devices__pref'>
+                  {prefLoadState === 'loading' ? (
+                    <Text className='toc-devices__pref-msg'>正在加载偏好…</Text>
+                  ) : prefLoadState === 'error' ? (
+                    <Text className='toc-devices__error'>偏好加载失败，请稍后重试</Text>
+                  ) : (
+                    <View>
                   <Text className='toc-devices__pref-label'>音量（0-100）：{volume}</Text>
                   <View className='toc-devices__pref-options'>
                     {VOLUME_OPTIONS.map((v) => (
                       <Text
                         key={v}
                         className={'toc-devices__pref-opt' + (volume === v ? ' toc-devices__pref-opt--active' : '')}
-                        onClick={() => setVolume(v)}
+                        onClick={() => editPref(d.deviceCode, () => setVolume(v))}
                       >
                         {v}
                       </Text>
@@ -152,7 +238,7 @@ export default function TocDevicesPage() {
                       <Text
                         key={v}
                         className={'toc-devices__pref-opt' + (voicePersona === v ? ' toc-devices__pref-opt--active' : '')}
-                        onClick={() => setVoicePersona(v)}
+                        onClick={() => editPref(d.deviceCode, () => setVoicePersona(v))}
                       >
                         {v}
                       </Text>
@@ -164,16 +250,18 @@ export default function TocDevicesPage() {
                       <Text
                         key={v}
                         className={'toc-devices__pref-opt' + (dialoguePref === v ? ' toc-devices__pref-opt--active' : '')}
-                        onClick={() => setDialoguePref(v)}
+                        onClick={() => editPref(d.deviceCode, () => setDialoguePref(v))}
                       >
                         {v}
                       </Text>
                     ))}
                   </View>
-                  <Button className='toc-devices__pref-save' size='mini' onClick={() => void handleSavePref(d.deviceCode)}>
+                  <Button className='toc-devices__pref-save' size='mini' disabled={saving} onClick={() => void handleSavePref(d.deviceCode)}>
                     保存偏好
                   </Button>
                   {prefMsg ? <Text className='toc-devices__pref-msg'>{prefMsg}</Text> : null}
+                    </View>
+                  )}
                 </View>
               ) : null}
             </View>

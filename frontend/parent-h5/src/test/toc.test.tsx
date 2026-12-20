@@ -5,7 +5,8 @@
  * 输入格式校验由 utils/tocAuth 纯函数测试覆盖（tocAuth.test.ts，Taro Input jsdom 不可驱动）。
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen, fireEvent, waitFor } from '@testing-library/react'
+import { render, screen, fireEvent, waitFor, act } from '@testing-library/react'
+import { ApiError } from '../../../shared/src/auth-transport/apiError'
 
 const mockSendCode = vi.fn(() => Promise.resolve({ phone: '138****8000', expiresInSeconds: 300, code: '123456' }))
 const mockLogin = vi.fn(() => Promise.resolve({ token: 't', familyAccountId: 'f1', phone: '138****8000', displayName: '家庭' }))
@@ -25,7 +26,10 @@ const mockPrivacyOverview = vi.fn(() => Promise.resolve({
   dataRetentionNote: '删除后数据不可恢复（TOC-007）',
 }))
 const mockDeletePrivacy = vi.fn(() => Promise.resolve({ unboundDevices: 1, deletedProfiles: 2, accountStatus: 'DISABLED' }))
-const mockSetPrefs = vi.fn(() => Promise.resolve({ deviceCode: 'K7M2P9XW4AQ', volume: 80, voicePersona: 'xiaoxing', dialoguePref: 'gentle' }))
+type MockPrefs = { deviceCode: string; volume?: number; voicePersona?: string; dialoguePref?: string }
+type MockPrefsResponse = { deviceCode: string; volume: number; voicePersona: string; dialoguePref: string }
+const mockGetPrefs = vi.fn<(...args: unknown[]) => Promise<MockPrefs>>(() => Promise.resolve({ deviceCode: 'K7M2P9XW4AQ' }))
+const mockSetPrefs = vi.fn<(...args: unknown[]) => Promise<MockPrefsResponse>>(() => Promise.resolve({ deviceCode: 'K7M2P9XW4AQ', volume: 80, voicePersona: 'xiaoxing', dialoguePref: 'gentle' }))
 const mockNavigate = vi.fn()
 const mockReLaunch = vi.fn()
 
@@ -36,7 +40,7 @@ vi.mock('@tarojs/taro', () => ({
 vi.mock('../services/device', () => ({
   listTocDevices: (...a: unknown[]) => mockListDevices(...a),
   tocUnbindDevice: (...a: unknown[]) => mockUnbind(...a),
-  getTocPreferences: vi.fn(() => Promise.resolve({ deviceCode: 'K7M2P9XW4AQ' })),
+  getTocPreferences: (...a: unknown[]) => mockGetPrefs(...a),
   setTocPreferences: (...a: unknown[]) => mockSetPrefs(...a),
 }))
 
@@ -58,6 +62,14 @@ import TocLoginPage from '../pages/toc-login/index'
 import TocProfilesPage from '../pages/toc-profiles/index'
 import TocDevicesPage from '../pages/toc-devices/index'
 import TocPrivacyPage from '../pages/toc-privacy/index'
+
+beforeEach(() => {
+  // 防止某一用例失败后遗留 mockImplementationOnce 队列污染后续用例
+  mockGetPrefs.mockReset()
+  mockGetPrefs.mockResolvedValue({ deviceCode: 'K7M2P9XW4AQ' })
+  mockSetPrefs.mockReset()
+  mockSetPrefs.mockResolvedValue({ deviceCode: 'K7M2P9XW4AQ', volume: 80, voicePersona: 'xiaoxing', dialoguePref: 'gentle' })
+})
 
 describe('toC 登录页（TOC-001）', () => {
   beforeEach(() => {
@@ -263,7 +275,7 @@ describe('toC 家庭设备页（TOC-003）', () => {
     render(<TocDevicesPage />)
     await screen.findByText('K7M2P9XW4AQ')
     fireEvent.click(screen.getByText('偏好'))
-    expect(screen.getByText('音量（0-100）：60')).toBeInTheDocument()
+    expect(await screen.findByText('音量（0-100）：60')).toBeInTheDocument()
     fireEvent.click(screen.getByText('偏好'))
     expect(screen.queryByText('音量（0-100）：60')).not.toBeInTheDocument()
   })
@@ -273,8 +285,210 @@ describe('toC 家庭设备页（TOC-003）', () => {
     render(<TocDevicesPage />)
     await screen.findByText('K7M2P9XW4AQ')
     fireEvent.click(screen.getByText('偏好'))
+    expect(await screen.findByText('音量（0-100）：60')).toBeInTheDocument()
     fireEvent.click(screen.getByText('保存偏好'))
     expect(await screen.findByText('保存失败')).toBeInTheDocument()
+  })
+
+  it('偏好：加载已保存偏好并原样保存，不被默认值覆盖', async () => {
+    mockGetPrefs.mockResolvedValueOnce({ deviceCode: 'K7M2P9XW4AQ', volume: 80, voicePersona: 'bobo', dialoguePref: 'energetic' })
+    render(<TocDevicesPage />)
+    await screen.findByText('K7M2P9XW4AQ')
+    fireEvent.click(screen.getByText('偏好'))
+    expect(await screen.findByText('音量（0-100）：80')).toBeInTheDocument()
+    expect(mockGetPrefs).toHaveBeenCalledWith('K7M2P9XW4AQ')
+    fireEvent.click(screen.getByText('保存偏好'))
+    await waitFor(() => expect(mockSetPrefs).toHaveBeenCalledWith('K7M2P9XW4AQ',
+      { volume: 80, voicePersona: 'bobo', dialoguePref: 'energetic' }))
+  })
+
+  it('偏好：接口返回无偏好（10003）时使用默认值并允许首次保存', async () => {
+    mockGetPrefs.mockRejectedValueOnce(new ApiError(10003, '该设备无偏好设置'))
+    render(<TocDevicesPage />)
+    await screen.findByText('K7M2P9XW4AQ')
+    fireEvent.click(screen.getByText('偏好'))
+    expect(await screen.findByText('音量（0-100）：60')).toBeInTheDocument()
+    fireEvent.click(screen.getByText('保存偏好'))
+    await waitFor(() => expect(mockSetPrefs).toHaveBeenCalledWith('K7M2P9XW4AQ',
+      { volume: 60, voicePersona: 'xiaoxing', dialoguePref: 'gentle' }))
+  })
+
+  it('偏好：加载失败时显示错误且禁止以默认值保存（同 errorCode 10003 的非无偏好错误也不当作无偏好）', async () => {
+    mockGetPrefs.mockRejectedValueOnce(new ApiError(10003, '设备不存在'))
+    render(<TocDevicesPage />)
+    await screen.findByText('K7M2P9XW4AQ')
+    fireEvent.click(screen.getByText('偏好'))
+    expect(await screen.findByText('偏好加载失败，请稍后重试')).toBeInTheDocument()
+    expect(screen.queryByText('保存偏好')).not.toBeInTheDocument()
+    expect(screen.queryByText('音量（0-100）：60')).not.toBeInTheDocument()
+    expect(mockSetPrefs).not.toHaveBeenCalled()
+  })
+
+  it('偏好：泛网络错误时同样禁止以默认值保存', async () => {
+    mockGetPrefs.mockRejectedValueOnce(new Error('网络错误'))
+    render(<TocDevicesPage />)
+    await screen.findByText('K7M2P9XW4AQ')
+    fireEvent.click(screen.getByText('偏好'))
+    expect(await screen.findByText('偏好加载失败，请稍后重试')).toBeInTheDocument()
+    expect(screen.queryByText('保存偏好')).not.toBeInTheDocument()
+    expect(screen.queryByText('音量（0-100）：60')).not.toBeInTheDocument()
+    expect(mockSetPrefs).not.toHaveBeenCalled()
+  })
+
+  it('偏好：切换设备时迟到的旧请求不覆盖当前设备偏好', async () => {
+    mockListDevices.mockResolvedValueOnce([
+      { deviceCode: 'DEV_A', deviceType: 'desk_toy', status: 'ONLINE_BOUND', online: true },
+      { deviceCode: 'DEV_B', deviceType: 'desk_toy', status: 'ONLINE_BOUND', online: true },
+    ])
+    let resolveA!: (prefs: MockPrefs) => void
+    mockGetPrefs.mockImplementationOnce(() => new Promise<MockPrefs>((resolve) => { resolveA = resolve }))
+    mockGetPrefs.mockResolvedValueOnce({ deviceCode: 'DEV_B', volume: 80, voicePersona: 'bobo', dialoguePref: 'energetic' })
+    render(<TocDevicesPage />)
+    await screen.findByText('DEV_A')
+    const prefButtons = screen.getAllByText('偏好')
+    fireEvent.click(prefButtons[0])
+    expect(await screen.findByText('正在加载偏好…')).toBeInTheDocument()
+    fireEvent.click(prefButtons[1])
+    expect(await screen.findByText('音量（0-100）：80')).toBeInTheDocument()
+    await act(async () => {
+      resolveA({ deviceCode: 'DEV_A', volume: 30, voicePersona: 'yueliang', dialoguePref: 'gentle' })
+      await Promise.resolve()
+    })
+    expect(screen.getByText('音量（0-100）：80')).toBeInTheDocument()
+    expect(screen.queryByText('音量（0-100）：30')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByText('保存偏好'))
+    await waitFor(() => expect(mockSetPrefs).toHaveBeenCalledWith('DEV_B',
+      { volume: 80, voicePersona: 'bobo', dialoguePref: 'energetic' }))
+  })
+
+  it('偏好：同一设备关闭重开后，首次请求迟到结果不覆盖第二次', async () => {
+    let resolveFirst!: (prefs: MockPrefs) => void
+    mockGetPrefs.mockImplementationOnce(() => new Promise<MockPrefs>((resolve) => { resolveFirst = resolve }))
+    mockGetPrefs.mockResolvedValueOnce({ deviceCode: 'K7M2P9XW4AQ', volume: 80, voicePersona: 'bobo', dialoguePref: 'energetic' })
+    render(<TocDevicesPage />)
+    await screen.findByText('K7M2P9XW4AQ')
+    fireEvent.click(screen.getByText('偏好'))
+    expect(await screen.findByText('正在加载偏好…')).toBeInTheDocument()
+    fireEvent.click(screen.getByText('偏好'))
+    expect(screen.queryByText('正在加载偏好…')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByText('偏好'))
+    expect(await screen.findByText('音量（0-100）：80')).toBeInTheDocument()
+    await act(async () => {
+      resolveFirst({ deviceCode: 'K7M2P9XW4AQ', volume: 30, voicePersona: 'yueliang', dialoguePref: 'gentle' })
+      await Promise.resolve()
+    })
+    expect(screen.getByText('音量（0-100）：80')).toBeInTheDocument()
+    expect(screen.queryByText('音量（0-100）：30')).not.toBeInTheDocument()
+  })
+
+  it('偏好：同设备保存尚在途时重开，等待保存完成后再 GET 最新值', async () => {
+    mockGetPrefs.mockResolvedValueOnce({ deviceCode: 'K7M2P9XW4AQ', volume: 60, voicePersona: 'xiaoxing', dialoguePref: 'gentle' })
+    mockGetPrefs.mockResolvedValueOnce({ deviceCode: 'K7M2P9XW4AQ', volume: 80, voicePersona: 'bobo', dialoguePref: 'energetic' })
+    let resolveSave!: (value: MockPrefsResponse) => void
+    mockSetPrefs.mockImplementationOnce(() => new Promise<MockPrefsResponse>((resolve) => { resolveSave = resolve }))
+    render(<TocDevicesPage />)
+    await screen.findByText('K7M2P9XW4AQ')
+    fireEvent.click(screen.getByText('偏好'))
+    expect(await screen.findByText('音量（0-100）：60')).toBeInTheDocument()
+    fireEvent.click(screen.getByText('80'))
+    fireEvent.click(screen.getByText('保存偏好'))
+    fireEvent.click(screen.getByText('偏好'))
+    fireEvent.click(screen.getByText('偏好'))
+    expect(await screen.findByText('正在加载偏好…')).toBeInTheDocument()
+    expect(mockGetPrefs).toHaveBeenCalledTimes(1)
+    await act(async () => {
+      resolveSave({ deviceCode: 'K7M2P9XW4AQ', volume: 80, voicePersona: 'bobo', dialoguePref: 'energetic' })
+      await Promise.resolve()
+    })
+    expect(await screen.findByText('音量（0-100）：80')).toBeInTheDocument()
+    expect(mockGetPrefs).toHaveBeenCalledTimes(2)
+    expect(screen.queryByText(/偏好已保存/)).not.toBeInTheDocument()
+  })
+
+  it('偏好：同一设备重复点击保存只发送一次 PUT（禁止并发写入）', async () => {
+    let resolveSave!: (value: MockPrefsResponse) => void
+    mockSetPrefs.mockImplementationOnce(() => new Promise<MockPrefsResponse>((resolve) => { resolveSave = resolve }))
+    render(<TocDevicesPage />)
+    await screen.findByText('K7M2P9XW4AQ')
+    fireEvent.click(screen.getByText('偏好'))
+    expect(await screen.findByText('音量（0-100）：60')).toBeInTheDocument()
+    fireEvent.click(screen.getByText('保存偏好'))
+    fireEvent.click(screen.getByText('保存偏好'))
+    expect(mockSetPrefs).toHaveBeenCalledTimes(1)
+    await act(async () => {
+      resolveSave({ deviceCode: 'K7M2P9XW4AQ', volume: 60, voicePersona: 'xiaoxing', dialoguePref: 'gentle' })
+      await Promise.resolve()
+    })
+    expect(await screen.findByText(/偏好已保存/)).toBeInTheDocument()
+  })
+
+  it('偏好：保存期间锁定草稿编辑，避免旧保存成功提示误导新草稿', async () => {
+    let resolveSave!: (value: MockPrefsResponse) => void
+    mockSetPrefs.mockImplementationOnce(() => new Promise<MockPrefsResponse>((resolve) => { resolveSave = resolve }))
+    render(<TocDevicesPage />)
+    await screen.findByText('K7M2P9XW4AQ')
+    fireEvent.click(screen.getByText('偏好'))
+    expect(await screen.findByText('音量（0-100）：60')).toBeInTheDocument()
+    fireEvent.click(screen.getByText('80'))
+    fireEvent.click(screen.getByText('保存偏好'))
+    fireEvent.click(screen.getByText('30'))
+    expect(screen.getByText('音量（0-100）：80')).toBeInTheDocument()
+    expect(screen.queryByText('音量（0-100）：30')).not.toBeInTheDocument()
+    await act(async () => {
+      resolveSave({ deviceCode: 'K7M2P9XW4AQ', volume: 80, voicePersona: 'xiaoxing', dialoguePref: 'gentle' })
+      await Promise.resolve()
+    })
+    expect(await screen.findByText(/偏好已保存/)).toBeInTheDocument()
+    expect(screen.getByText('音量（0-100）：80')).toBeInTheDocument()
+  })
+
+  it('偏好：切换设备后旧设备保存成功响应不覆盖新面板', async () => {
+    mockListDevices.mockResolvedValueOnce([
+      { deviceCode: 'DEV_A', deviceType: 'desk_toy', status: 'ONLINE_BOUND', online: true },
+      { deviceCode: 'DEV_B', deviceType: 'desk_toy', status: 'ONLINE_BOUND', online: true },
+    ])
+    let resolveSave!: (value: MockPrefsResponse) => void
+    mockSetPrefs.mockImplementationOnce(() => new Promise<MockPrefsResponse>((resolve) => { resolveSave = resolve }))
+    mockGetPrefs.mockResolvedValueOnce({ deviceCode: 'DEV_A', volume: 60, voicePersona: 'xiaoxing', dialoguePref: 'gentle' })
+    mockGetPrefs.mockResolvedValueOnce({ deviceCode: 'DEV_B', volume: 80, voicePersona: 'bobo', dialoguePref: 'energetic' })
+    render(<TocDevicesPage />)
+    await screen.findByText('DEV_A')
+    const prefButtons = screen.getAllByText('偏好')
+    fireEvent.click(prefButtons[0])
+    expect(await screen.findByText('音量（0-100）：60')).toBeInTheDocument()
+    fireEvent.click(screen.getByText('保存偏好'))
+    fireEvent.click(prefButtons[1])
+    expect(await screen.findByText('音量（0-100）：80')).toBeInTheDocument()
+    await act(async () => {
+      resolveSave({ deviceCode: 'DEV_A', volume: 60, voicePersona: 'xiaoxing', dialoguePref: 'gentle' })
+      await Promise.resolve()
+    })
+    expect(screen.getByText('音量（0-100）：80')).toBeInTheDocument()
+    expect(screen.queryByText(/偏好已保存/)).not.toBeInTheDocument()
+  })
+
+  it('偏好：关闭重开后旧设备保存失败响应不覆盖新面板', async () => {
+    mockGetPrefs.mockResolvedValueOnce({ deviceCode: 'K7M2P9XW4AQ', volume: 80, voicePersona: 'bobo', dialoguePref: 'energetic' })
+    mockGetPrefs.mockResolvedValueOnce({ deviceCode: 'K7M2P9XW4AQ', volume: 60, voicePersona: 'xiaoxing', dialoguePref: 'gentle' })
+    let rejectSave!: (reason?: unknown) => void
+    mockSetPrefs.mockImplementationOnce(() => new Promise<MockPrefsResponse>((_resolve, reject) => { rejectSave = reject }))
+    render(<TocDevicesPage />)
+    await screen.findByText('K7M2P9XW4AQ')
+    fireEvent.click(screen.getByText('偏好'))
+    expect(await screen.findByText('音量（0-100）：80')).toBeInTheDocument()
+    fireEvent.click(screen.getByText('保存偏好'))
+    fireEvent.click(screen.getByText('偏好'))
+    fireEvent.click(screen.getByText('偏好'))
+    expect(await screen.findByText('正在加载偏好…')).toBeInTheDocument()
+    expect(mockGetPrefs).toHaveBeenCalledTimes(1)
+    await act(async () => {
+      rejectSave(new Error('保存失败'))
+      await Promise.resolve()
+    })
+    expect(await screen.findByText('音量（0-100）：60')).toBeInTheDocument()
+    expect(mockGetPrefs).toHaveBeenCalledTimes(2)
+    expect(screen.queryByText('保存失败')).not.toBeInTheDocument()
+    expect(screen.queryByText(/偏好已保存/)).not.toBeInTheDocument()
   })
 })
 
@@ -283,7 +497,7 @@ describe('toC 家庭设备页（TOC-003）', () => {
     render(<TocDevicesPage />)
     await screen.findByText('K7M2P9XW4AQ')
     fireEvent.click(screen.getByText('偏好'))
-    expect(screen.getByText('音量（0-100）：60')).toBeInTheDocument()
+    expect(await screen.findByText('音量（0-100）：60')).toBeInTheDocument()
     fireEvent.click(screen.getByText('80'))
     fireEvent.click(screen.getByText('保存偏好'))
     await waitFor(() => expect(mockSetPrefs).toHaveBeenCalledWith('K7M2P9XW4AQ',
