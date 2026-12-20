@@ -5,8 +5,12 @@ idf_component_register(
         "main.c"
         "device_client.c"
         "sse_parser.c"
+        "sentence_splitter.c"
+        "protocol_utils.c"
+        "tts_player.c"
         "wav.c"
         "board.c"
+        "lv_font_chinese_16.c"
         "esp32_s3_szp.c"
     INCLUDE_DIRS "."
 )

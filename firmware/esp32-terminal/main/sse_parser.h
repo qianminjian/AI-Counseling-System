@@ -16,3 +16,5 @@ typedef struct {
 
 void sse_parser_init(sse_parser_t *p, sse_data_cb_t cb, void *user);
 void sse_parser_feed(sse_parser_t *p, const char *data, size_t len);
+/** 流结束且最后一行无换行时冲刷剩余行（幂等） */
+void sse_parser_finish(sse_parser_t *p);
