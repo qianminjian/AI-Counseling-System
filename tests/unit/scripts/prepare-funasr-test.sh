@@ -34,6 +34,20 @@ echo "== OD-009/S5 prepare-funasr 测试 =="
 # ---- 1. 脚本存在且可执行 ----
 [ -x "$SCRIPT" ] && ok "脚本存在且可执行" || bad "脚本缺失或不可执行: $SCRIPT"
 
+# ---- 1b. torch 依赖升级（CVE-2026-24747：2.6.0 → 2.10.0+cpu）----
+if grep -q 'TORCH_VERSION="2.10.0+cpu"' "$SCRIPT" && \
+   grep -q 'TORCHAUDIO_VERSION="2.10.0+cpu"' "$SCRIPT" && \
+   ! grep -Eq 'torch==2\.6\.0|torchaudio==2\.6\.0|TORCH_VERSION="2\.6\.0' "$SCRIPT"; then
+    ok "torch/torchaudio 已升级 2.10.0+cpu（无 2.6.0 依赖残留）"
+else
+    bad "torch/torchaudio 版本未升级至 2.10.0+cpu"
+fi
+if grep -q 'pip install --quiet funasr>=' "$SCRIPT"; then
+    bad "funasr 版本约束未加引号（会被 shell 误解析为输出重定向）"
+else
+    ok "funasr 版本约束已加引号"
+fi
+
 # ---- 2. 版本比较已删除（恒真 revision 比较 / JSON 解析段零残留）----
 if grep -E "get_model_version|revision|EXPECTED_MODELS\[.*\]=\"master\"" "$SCRIPT" > /dev/null; then
     bad "版本比较残留：EXPECTED_MODELS 版本字段或 get_model_version 仍存在"

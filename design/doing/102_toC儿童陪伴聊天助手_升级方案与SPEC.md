@@ -313,7 +313,7 @@
 
 **过程中发现并修复的问题**：① 隐私删除后异步观察重建孤立画像（改画像缺失跳过 + afterCommit，清理孤立测试行并复测 0）；② Spring AI 默认 10s 读超时 + 观察 15s 超时导致提炼失败（改 60s 读超时 + 30s 观察超时，正常/风险会话观察均成功）；③ TOC 风险事件误走学校教师通知（改 TOC needsNotify=false）；④ 韧性维度未读 `coping_skills` 映射；⑤ 质量评估/擦除覆盖缺口均已修复并测试。
 
-**剩余（非本轮服务端范围）**：~~voice-service 镜像构建中~~ → **2026-12-20 已启动 healthy 并完成 `/voice/analyze` 真实 ASR/SER 验证**；阿里云短信凭证/专用模板待提供；parent-h5 新趋势/周报展示待前端迭代；固件 P0 已支持中文 UI/流式字幕/休息/hug（doing/101 2026-12-20 首次编译通过；显式 mode 入口与真机 E2E 待后续/连接硬件）；CI 首次 push 后两项既有环境/依赖失败见报告。
+**剩余（非本轮服务端范围）**：~~voice-service 镜像构建中~~ → **2026-12-20 已启动 healthy 并完成 `/voice/analyze` 真实 ASR/SER 验证**；阿里云短信凭证/专用模板待提供；parent-h5 新趋势/周报展示待前端迭代；固件 P0 已支持中文 UI/流式字幕/休息/hug（doing/101 2026-12-20 首次编译通过；显式 mode 入口与真机 E2E 待后续/连接硬件）；CI 两项既有失败已于 2026-12-20 授权修复（DOC-135：ubuntu-24.04 固定 + torch/torchaudio 2.10.0+cpu；报告 `reports/ci-remediation-2026-12-20.md`）。
 
 ---
 
@@ -350,7 +350,7 @@
 
 - 真实阿里云短信凭证与专用预警模板（含法务复核告知/预警/非诊断口径，红线 #7）；远程 UAT 仍 `SMS_PROVIDER=logging`、`ENCRYPTION_ENABLED=false`（商业化前需评估开启加密与数据迁移方案）。
 - parent-h5 尚未展示新 `trends`/周报字段（服务端已提供接口/字段；本轮按服务端范围未改前端）。
-- CI 两项既有失败：`Backend Build & Test` 的 Schema Snapshot Gate 步骤 `postgresql-client-16` apt 包不可用（测试本身通过）；`Dependency Vulnerability Scan` 的 `voice-service` `torch 2.6.0` CVE-2026-24747（修复版本 2.10.0）。修复涉及 `.github/workflows/ci.yml`（红线 #2 需确认）与语音依赖大版本升级评估，未在本轮擅自改动。
+- CI 两项既有失败已修复（2026-12-20 授权，DOC-135）：`Backend Build & Test` Schema Snapshot Gate 固定 `runs-on: ubuntu-24.04`（runner 默认 26.04 无 `postgresql-client-16`）+ 输出 `pg_dump --version`；`voice-service` torch/torchaudio `2.6.0`→`2.10.0+cpu` 消除 CVE-2026-24747，同步 requirements/Dockerfile/prepare-funasr.sh；本地验证见 `reports/ci-remediation-2026-12-20.md`。
 - 硬件终端 doing/101（2026-12-20 已获授权并启动，DOC-134）：服务端已提供稳定联调契约（多孩选择、voice/analyze、续期防重放、签名 nonce 防重放、TTS/SSE、隐私删除、错误码 4xx/401 语义）；固件 HW-001~007/010/011 已完成并 ESP-IDF 5.4.5 首次编译通过（app 1,630,736 B / merged-bin 0x710000 B）；真机 HW-008/009/012 与 E2E 待连接硬件。
 - 设备首次上线自动注册的去中心化信任边界（`report/online` 无硬件证明，理论上可被抢先注册；真实硬件联调前建议评估 SN/设备码派生绑定或配对流程增强，涉及协议与固件设计，未擅自改协议）。
 

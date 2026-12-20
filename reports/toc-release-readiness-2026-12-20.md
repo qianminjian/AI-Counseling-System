@@ -14,7 +14,7 @@
 3. 深度审计 + 实测发现并修复 **12 类真实问题**（含 4 类隐私/凭证越权类 P0/P1 实测复现问题、1 类儿童评估误报问题、1 类跨家庭偏好泄漏问题、1 类输出安全误通知问题等），全部在当前轮次闭环。
 4. 本地后端全量单测 **2631 tests，0 failures / 0 errors / 0 skipped，BUILD SUCCESS**。
 5. 远程 UAT 重新部署（backend healthy；`voice-service` 已启动 healthy 并加载 DashScope ASR + emotion2vec+ SER），增强版设备模拟器 **PASS=64 FAIL=0**（含真实 DeepSeek 对话、`voice/analyze` 真实 ASR、TTS、多孩选择、风险分级、隐私删除/令牌失效/偏好清理等）。
-6. 距「正式商用发布」仍有两项需负责人/法务决策的门禁（阿里云短信与合规口径、加密开启）以及 CI 两项既有失败（涉及 CI 配置/依赖升级，按红线先报告未擅自改动）；硬件终端编程仍按 doing/101 暂缓并提醒后续启动。
+6. 距「正式商用发布」仍有两项需负责人/法务决策的门禁（阿里云短信与合规口径、加密开启）；CI 两项既有失败已于 2026-12-20 授权修复（DOC-135，见 `reports/ci-remediation-2026-12-20.md`）；硬件终端编程仍按 doing/101 暂缓并提醒后续启动。
 
 ---
 
@@ -31,7 +31,7 @@
 | 隐私擦除 | `TocDataEraser` 清 DB 多表 + `TocPrivacyService` 解绑/删档案/禁用账号 + 审计 | 补清 Redis 对话缓存/会话状态/usage/预警键与 `device_preferences`；凭证即时失效 |
 | 家长端 H5 | toC 登录/档案/设备/偏好/隐私/成长观察页（233 测试） | 本轮未改（服务端范围）；新 trends/周报字段前端展示待后续迭代 |
 | 语音/TTS | `/api/v1/voice/analyze`（multipart≤10MB，内存处理）、`/api/v1/tts/synthesize`（≤500 字） | `voice-service` 启动并实测真实 ASR/SER 返回；TTS 音频 200 |
-| 运维/CI | Docker Compose 独立项目、片段式 nginx、Prometheus/Actuator | 远程部署 healthy；CI 两项既有失败待决策 |
+| 运维/CI | Docker Compose 独立项目、片段式 nginx、Prometheus/Actuator | 远程部署 healthy；CI 两项既有失败已修复（DOC-135：ubuntu-24.04 固定 + torch 2.10.0+cpu） |
 
 ---
 
@@ -77,12 +77,12 @@
   - 修复后的隐私删除 API 清理 12 个历史遗留 ACTIVE 合成测试账号（全部 `ok`），TOC 租户业务表与 ACTIVE 账号计数清零；清理历史上旧代码残留的 10 条 disabled 账号 device_preferences；清理专项探测设备记录。
   - 后端日志无未预期 500；预期业务 4xx/401 日志清晰；RED 场景日志 `[SMS-DEV-ONLY] ... level=紧急关注`（logging 通道，按设计仅日志）。
 
-### 4.3 已登记但未在本轮擅自处理的项（需负责人决策/授权）
+### 4.3 已登记项（CI 两项已于 2026-12-20 授权修复；其余需负责人决策/授权）
 
 | 项 | 现状/证据 | 建议/红线 |
 |----|-----------|-----------|
-| CI 既有失败 1：`Backend Build & Test` Schema Snapshot Gate | 单测/集成/覆盖率步骤通过；后续 `sudo apt-get install postgresql-client-16` 在 ubuntu-latest 报 `Unable to locate package`（exit 100）。最近 push run 50508527587 仍失败 | 需修改 `.github/workflows/ci.yml`（红线 #2 需批准）；建议改为安装 `postgresql-client` 元包或使用 pg16 容器内 `pg_dump`，并本地验证 |
-| CI 既有失败 2：Dependency Vulnerability Scan | Trivy 命中 `backend/voice-service/requirements.txt` `torch 2.6.0` CVE-2026-24747（HIGH，修复 2.10.0）；Dockerfile 也固定 2.6.0+cpu | 涉及语音依赖大版本升级（可能影响 funasr/镜像构建与 CI 30min+ 构建），建议单独任务评估并在本地/远程验证镜像与 `voice/analyze` 后升级 |
+| CI 既有失败 1：`Backend Build & Test` Schema Snapshot Gate | ✅ 2026-12-20 已修复（DOC-135）：runner `ubuntu-latest` 实测为 ubuntu-26.04 无 `postgresql-client-16`；`backend-build-test` 固定 `runs-on: ubuntu-24.04` 并输出 `pg_dump --version` | 修改 `.github/workflows/ci.yml` 已获负责人授权（红线 #2）；推送后由 CI 验证 |
+| CI 既有失败 2：Dependency Vulnerability Scan | ✅ 2026-12-20 已修复（DOC-135）：`voice-service` torch/torchaudio `2.6.0`→`2.10.0`（+cpu）消除 CVE-2026-24747，同步 Dockerfile/requirements/prepare-funasr.sh；本地 voice pytest 56 passed/1 skipped、torch/torchaudio/funasr import 冒烟通过 | 详见 `reports/ci-remediation-2026-12-20.md`；推送后由 CI 验证 |
 | 真实短信 | 远程 `SMS_PROVIDER=logging`，`MINDSAFE_SMS_ALIYUN_ALERT_TEMPLATE_CODE` 为空；真实预警短信未发送（日志回显） | 需负责人提供阿里云凭证/签名/专用模板（变量 `level`）+ 法务复核文案（红线 #7）；启用后设 `MINDSAFE_SMS_LOGGING_ECHO_CODE=false` |
 | 字段加密 | 远程 `ENCRYPTION_ENABLED=false`（配置了密钥但未启用），数据明文落库 | 正式商用前按 COMP-008/合规评估决定是否开启加密与迁移方案（涉及配置/数据迁移，红线 #2/#3） |
 | parent-h5 展示 | 服务端已提供 trends/weeklyReport 字段与 `/assessment/weekly` 接口；前端页仍只展示原基础字段 | 后续前端迭代补充趋势/周报/等级行动卡展示（本轮服务端范围） |

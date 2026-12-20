@@ -86,7 +86,10 @@ jobs:
 
   backend-build-test:
     name: Backend Build & Test
-    runs-on: ubuntu-latest
+    # 固定 ubuntu-24.04：ubuntu-latest 已于 2026-12-20 切到 ubuntu-26.04，
+    # 其 apt 源无 postgresql-client-16（Schema Snapshot Gate 实证失败）；
+    # 24.04 原生提供 PG16 客户端，与 pgvector/pgvector:pg16 service 主版本匹配。
+    runs-on: ubuntu-24.04
     defaults:
       run:
         working-directory: backend
@@ -160,6 +163,7 @@ jobs:
       - name: Schema Snapshot Gate
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-client-16
+          pg_dump --version
           PGURL=jdbc:postgresql://localhost:5432/mindsafe_test PGPASSWORD=test PGUSER=test \
             bash scripts/gen-schema-snapshot.sh scripts/sql/01_schema.sql
       

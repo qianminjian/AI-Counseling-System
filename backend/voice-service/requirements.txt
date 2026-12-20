@@ -1,9 +1,10 @@
 # 依赖版本锁定（有界区间）：避免无上限版本漂移导致构建不可复现；
-# torch/torchaudio 精确版本与 Dockerfile 安装的 2.6.0+cpu 对齐
+# torch/torchaudio 精确版本与 Dockerfile 安装的 2.10.0+cpu 对齐
+# 2026-12-20：torch 2.6.0 命中 CVE-2026-24747（HIGH，修复版本 2.10.0），升级至 2.10.0
 funasr>=1.0.0,<2.0
 modelscope>=1.11.1,<2.0
-torch==2.6.0
-torchaudio==2.6.0
+torch==2.10.0
+torchaudio==2.10.0
 numpy>=1.24.0,<3.0
 soundfile>=0.12.0,<0.14
 fastapi>=0.104.0,<1.0

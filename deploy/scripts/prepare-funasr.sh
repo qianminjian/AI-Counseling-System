@@ -40,13 +40,14 @@ MODEL_IDS=(
     "damo/fsmn-vad"
 )
 
-# pip 依赖版本
-TORCH_VERSION="2.6.0+cpu"
+# pip 依赖版本（2026-12-20：torch 2.6.0 命中 CVE-2026-24747 → 升级 2.10.0+cpu）
+TORCH_VERSION="2.10.0+cpu"
+TORCHAUDIO_VERSION="2.10.0+cpu"
 FUNASR_VERSION="1.2.6"
 
-# PyPI 镜像
+# PyPI 镜像（torch/torchaudio +cpu 以 PyTorch 官方 CPU 源为权威，其余走阿里云主源）
 PIP_INDEX="https://mirrors.aliyun.com/pypi/simple/"
-TORCH_INDEX="https://mirrors.aliyun.com/pytorch-wheels/cpu/"
+TORCH_INDEX="https://download.pytorch.org/whl/cpu"
 
 # ===== 辅助函数 =====
 
@@ -84,6 +85,7 @@ m['models'] = models
 # 更新 pip 信息
 m['pip'] = {
     'torch': '$TORCH_VERSION',
+    'torchaudio': '$TORCHAUDIO_VERSION',
     'funasr': '$FUNASR_VERSION'
 }
 
@@ -189,8 +191,8 @@ PYTHON_EOF
 
             echo '📦 安装 pip 依赖（torch + funasr）...'
             pip config set global.index-url $PIP_INDEX > /dev/null
-            pip install --quiet torch==${TORCH_VERSION} torchaudio==2.6.0+cpu -f $TORCH_INDEX
-            pip install --quiet funasr>=${FUNASR_VERSION}
+            pip install --quiet torch==${TORCH_VERSION} torchaudio==${TORCHAUDIO_VERSION} --extra-index-url $TORCH_INDEX
+            pip install --quiet \"funasr>=${FUNASR_VERSION}\"
 
             echo '📦 下载模型...'
             python3 -c \"$DOWNLOAD_SCRIPT\"
