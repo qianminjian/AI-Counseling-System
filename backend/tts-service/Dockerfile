@@ -3,11 +3,15 @@ FROM python:3.11-slim
 
 WORKDIR /app
 
-# 系统依赖（D-08 doing/98：对齐 voice-service 的 BuildKit cache mount + 阿里云镜像，design/04 §13.3；
+# 镜像源可由 CI 构建参数覆盖（GitHub Actions 位于北美；生产默认仍走阿里云加速）
+ARG APT_MIRROR=https://mirrors.aliyun.com
+ARG PIP_INDEX_URL=https://mirrors.aliyun.com/pypi/simple/
+
+# 系统依赖（D-08 doing/98：对齐 voice-service 的 BuildKit cache mount + 镜像源，design/04 §13.3；
 # curl 体量小，但统一构建范式避免两服务漂移）
 RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     --mount=type=cache,target=/var/lib/apt,sharing=locked \
-    sed -i 's|http://deb.debian.org|https://mirrors.aliyun.com|g' /etc/apt/sources.list.d/debian.sources \
+    sed -i "s|http://deb.debian.org|${APT_MIRROR}|g" /etc/apt/sources.list.d/debian.sources \
     && apt-get update \
     && apt-get install -y --no-install-recommends \
         curl
@@ -17,7 +21,7 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
 # F-03（doing/96）：refresh-wheels.sh 已删除（失实注释宣称 deploy.sh 自动 rsync wheels/，实态排除）
 COPY tts-service/requirements-lite.txt .
 RUN --mount=type=cache,target=/root/.cache/pip \
-    pip config set global.index-url https://mirrors.aliyun.com/pypi/simple/ \
+    pip config set global.index-url ${PIP_INDEX_URL} \
     && pip install -r requirements-lite.txt
 
 # 应用代码 + 配置文件（CFG-004：config.yaml 外置，修改无需重建镜像）

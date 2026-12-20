@@ -10,13 +10,18 @@ FROM python:3.11-slim
 
 WORKDIR /app
 
+# 镜像源可由 CI 构建参数覆盖（GitHub Actions 位于北美，阿里云 apt 实测仅 ~44kB/s
+# 导致 Docker Build Smoke 35 分钟超时；生产默认仍走阿里云加速国内构建）。
+ARG APT_MIRROR=https://mirrors.aliyun.com
+ARG PIP_INDEX_URL=https://mirrors.aliyun.com/pypi/simple/
+
 # 系统依赖（soundfile 需要 libsndfile，funasr 需要 ffmpeg 转码）
-# 修复：与 pip 一致启用 BuildKit --mount=type=cache + 阿里云镜像加速，
+# 修复：与 pip 一致启用 BuildKit --mount=type=cache + 镜像源加速，
 # 避免 ffmpeg(~200MB) 每次构建都从海外 snapshot.debian.org 重新拉取。
 # 设计依据：design/04 §13.3（BuildKit pip 加速）— 系统包同等适用。
 RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     --mount=type=cache,target=/var/lib/apt,sharing=locked \
-    sed -i 's|http://deb.debian.org|https://mirrors.aliyun.com|g' /etc/apt/sources.list.d/debian.sources \
+    sed -i "s|http://deb.debian.org|${APT_MIRROR}|g" /etc/apt/sources.list.d/debian.sources \
     && apt-get update \
     && apt-get install -y --no-install-recommends \
         libsndfile1 \
@@ -37,7 +42,7 @@ RUN --mount=type=cache,target=/root/.cache/pip \
 
 COPY voice-service/requirements.txt ./
 RUN --mount=type=cache,target=/root/.cache/pip \
-    pip config set global.index-url https://mirrors.aliyun.com/pypi/simple/ \
+    pip config set global.index-url ${PIP_INDEX_URL} \
     && echo "📦 安装 funasr + dashscope 等业务依赖..." \
     && pip install -r requirements.txt
 

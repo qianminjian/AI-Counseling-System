@@ -29,6 +29,13 @@
   - 使用 `npm install --legacy-peer-deps`（与 CI `npm ci --legacy-peer-deps` 语义一致）更新两份 `package-lock.json`：parent-h5 仅 `source-map-js` 一个版本变化、无多余包树改写；student-h5 为 sharp 系列平台包联动升级（30 个版本变化）+ adm-zip/source-map-js，无 `dev` 标记漂移。
 - **本地验证**：`student-h5` `npm test` → **78 files / 975 tests passed**、`npm run build` 通过；`parent-h5` `npm test` → **28 files / 233 tests passed**、`npm run build` 通过。
 
+### 1c. Docker Build Smoke 35min 超时（同一 run `50623744181`，Docker 层）
+
+- **现象**：run `50623744181` 的 `Docker Build Smoke (voice-service)` 在 35 分钟超时被取消（`cancelled`）；失败日志显示 apt 步骤 `Get:5 https://mirrors.aliyun.com/debian trixie-updates ...` 等待 225s、`Fetched 10.2 MB in 3min 53s (44.0 kB/s)`，随后安装 ffmpeg 依赖 ~178 个包持续下载至 1982s 仍未完成。
+- **根因**：GitHub Actions runner 位于 Azure centralus（北美），访问阿里云 Debian 镜像极慢；此前成功依赖 GHA 构建缓存（旧层命中），本次 torch/CVE 修复触发层重建后暴露。不是 torch 2.10 不兼容（本地 import/fbank 冒烟通过）。
+- **修复**：`voice-service/Dockerfile` 与 `tts-service/Dockerfile` 增加 `ARG APT_MIRROR=https://mirrors.aliyun.com` / `ARG PIP_INDEX_URL=https://mirrors.aliyun.com/pypi/simple/`（生产/国内 deploy 默认仍走阿里云不变）；`.github/workflows/ci.yml` 的 `docker-build-smoke` 通过 `build-args` 覆盖为 `APT_MIRROR=http://deb.debian.org` 与 `PIP_INDEX_URL=https://pypi.org/simple/`，使北美 runner 使用就近源，Docker Build Smoke 回归分钟级。
+- **说明**：本地无 Docker daemon，未在本机重跑镜像构建；由下一次 CI run 的 `Docker Build Smoke (tts/voice)` 验证。
+
 ### 2. torch 2.6.0 CVE-2026-24747 升级
 
 | 文件 | 修改前 | 修改后 |
@@ -50,13 +57,16 @@
 | `bash tests/unit/scripts/prepare-funasr-test.sh` | **10 通过 / 0 失败**（含版本升级与 funasr 引号断言） |
 | voice-service pytest（临时 venv 安装 `requirements-lite.txt` + pytest，命令同 CI `python -m pytest -q`） | **56 passed, 1 skipped** |
 | torch 2.10.0 + torchaudio 2.10.0 + funasr 1.4.29 兼容冒烟（临时 venv，Python 3.12 macOS arm64） | `torch 2.10.0 / torchaudio 2.10.0 / funasr 1.4.29` 导入成功；`torchaudio.compliance.kaldi.fbank` 存在；`Resample + fbank` 输出 `(98, 80)` 正常 |
+| `frontend/student-h5` npm test / build | 78 files / 975 tests passed；build 通过 |
+| `frontend/parent-h5` npm test / build | 28 files / 233 tests passed；build 通过 |
+| `npm ci --legacy-peer-deps --dry-run`（两前端） | 通过（lock 与 package.json 同步，与 CI 语义一致） |
 | `git diff --check` | 通过 |
 
 > 说明：本地未启动 Docker daemon，因此未在本机重建 voice-service 镜像；CI `Docker Build Smoke (tts/voice)` 会在本次涉及 `backend/voice-service/**` 的推送中自动构建镜像并做 import 冒烟；远程 UAT voice 镜像仍为修复前镜像（未擅自部署）。
 
 ## 三、影响与回滚
 
-- 影响文件：`.github/workflows/ci.yml`、`backend/voice-service/requirements.txt`、`backend/voice-service/Dockerfile`、`deploy/scripts/prepare-funasr.sh`、`tests/unit/scripts/prepare-funasr-test.sh` 及关联设计/报告文档。
+- 影响文件：`.github/workflows/ci.yml`、`backend/voice-service/requirements.txt`、`backend/voice-service/Dockerfile`、`backend/tts-service/Dockerfile`、`deploy/scripts/prepare-funasr.sh`、`tests/unit/scripts/prepare-funasr-test.sh`、`frontend/student-h5/package.json|package-lock.json`、`frontend/parent-h5/package.json|package-lock.json` 及关联设计/报告文档。
 - 回滚：恢复上述文件到上一版本即可；torch 2.10.0 为 CVE 修复版本，不建议回退。
 - 后续：推送后在 CI 观察 `Backend Build & Test`（Schema Snapshot Gate）与 `Dependency Vulnerability Scan`（Trivy backend）结果；voice-service 变更会触发 `Python Services Test (tts/voice)` 与 `Docker Build Smoke (tts/voice)`。
 

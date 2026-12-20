@@ -338,6 +338,12 @@ jobs:
           push: false
           load: true
           tags: mindsafe/${{ matrix.service }}:smoke
+          # 2026-12-20（DOC-135）：GitHub runner 位于北美，阿里云 apt 实测 44kB/s 致
+          # voice-service 的 ffmpeg 依赖下载超 35min 超时；CI 显式改用 Debian/PyPI 源，
+          # 生产构建与 deploy 脚本仍默认阿里云源。
+          build-args: |
+            APT_MIRROR=http://deb.debian.org
+            PIP_INDEX_URL=https://pypi.org/simple/
           # P1-5（2026-08-31）：按服务隔离缓存空间（scope）——此前双 matrix 共享默认 scope，
           # mode=max 全层导出碎片互逐（94 条缓存竞逐 10GB LRU），torch 大层易被挤占
           cache-from: type=gha,scope=${{ matrix.service }}
