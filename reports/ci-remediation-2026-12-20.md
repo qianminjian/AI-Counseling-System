@@ -15,6 +15,20 @@
   - Schema Snapshot Gate 增加 `pg_dump --version` 输出，便于后续 runner 变化时快速定位。
   - 不改 `backend/scripts/gen-schema-snapshot.sh` 与快照文件（V50 仅数据种子，不改 schema）。
 
+### 1b. frontend Trivy 新暴露漏洞（同一 Dependency Vulnerability Scan，推送 f44bc400 后暴露）
+
+- 首轮修复推送（`f44bc400`，CI run `50623744181`）结果：**Backend Build & Test 通过**（Schema Snapshot Gate 修复生效）、Python Services Test 通过、前端四端构建通过；`Dependency Vulnerability Scan` 的 **backend Trivy 已通过**（torch 2.10.0 不再命中 CVE），但同一 job 的 **frontend Trivy 首次实际执行并失败**（此前被 backend 步骤失败提前阻断）：
+  - `parent-h5/package-lock.json`：`source-map-js 1.2.1` → CVE-2026-93749 HIGH，修复版本 `1.2.2`
+  - `student-h5/package-lock.json`：
+    - `adm-zip 0.6.0` → CVE-2026-102282 / CVE-2026-77301 / GHSA-8238-w5pm-2374 / GHSA-rcw4-f5rp-g42v HIGH，修复版本 `0.6.1`
+    - `sharp 0.35.0` → GHSA-rgj7-g3m4-5g8c（修复 0.35.4）/ GHSA-wq5f-xc86-pv6w（修复 0.35.5）HIGH，升级至 `0.35.5`
+    - `source-map-js 1.2.1` → CVE-2026-93749 HIGH，修复版本 `1.2.2`
+- **修复**：
+  - `frontend/student-h5/package.json` overrides：`adm-zip` `0.6.0`→`0.6.1`、`sharp` `0.35.0`→`0.35.5`、新增 `source-map-js` `1.2.2`；
+  - `frontend/parent-h5/package.json` overrides：新增 `source-map-js` `1.2.2`；
+  - 使用 `npm install --legacy-peer-deps`（与 CI `npm ci --legacy-peer-deps` 语义一致）更新两份 `package-lock.json`：parent-h5 仅 `source-map-js` 一个版本变化、无多余包树改写；student-h5 为 sharp 系列平台包联动升级（30 个版本变化）+ adm-zip/source-map-js，无 `dev` 标记漂移。
+- **本地验证**：`student-h5` `npm test` → **78 files / 975 tests passed**、`npm run build` 通过；`parent-h5` `npm test` → **28 files / 233 tests passed**、`npm run build` 通过。
+
 ### 2. torch 2.6.0 CVE-2026-24747 升级
 
 | 文件 | 修改前 | 修改后 |

@@ -82,7 +82,7 @@
 | 项 | 现状/证据 | 建议/红线 |
 |----|-----------|-----------|
 | CI 既有失败 1：`Backend Build & Test` Schema Snapshot Gate | ✅ 2026-12-20 已修复（DOC-135）：runner `ubuntu-latest` 实测为 ubuntu-26.04 无 `postgresql-client-16`；`backend-build-test` 固定 `runs-on: ubuntu-24.04` 并输出 `pg_dump --version` | 修改 `.github/workflows/ci.yml` 已获负责人授权（红线 #2）；推送后由 CI 验证 |
-| CI 既有失败 2：Dependency Vulnerability Scan | ✅ 2026-12-20 已修复（DOC-135）：`voice-service` torch/torchaudio `2.6.0`→`2.10.0`（+cpu）消除 CVE-2026-24747，同步 Dockerfile/requirements/prepare-funasr.sh；本地 voice pytest 56 passed/1 skipped、torch/torchaudio/funasr import 冒烟通过 | 详见 `reports/ci-remediation-2026-12-20.md`；推送后由 CI 验证 |
+| CI 既有失败 2：Dependency Vulnerability Scan | ✅ 2026-12-20 已修复（DOC-135）：`voice-service` torch/torchaudio `2.6.0`→`2.10.0`（+cpu）消除 CVE-2026-24747，同步 Dockerfile/requirements/prepare-funasr.sh；推送后 frontend Trivy 新暴露 source-map-js/adm-zip/sharp 高危亦通过 overrides+lock 升级修复；本地 voice pytest 56 passed/1 skipped、student-h5 975 tests、parent-h5 233 tests + 双端 build 通过 | 详见 `reports/ci-remediation-2026-12-20.md`；推送后由 CI 验证 |
 | 真实短信 | 远程 `SMS_PROVIDER=logging`，`MINDSAFE_SMS_ALIYUN_ALERT_TEMPLATE_CODE` 为空；真实预警短信未发送（日志回显） | 需负责人提供阿里云凭证/签名/专用模板（变量 `level`）+ 法务复核文案（红线 #7）；启用后设 `MINDSAFE_SMS_LOGGING_ECHO_CODE=false` |
 | 字段加密 | 远程 `ENCRYPTION_ENABLED=false`（配置了密钥但未启用），数据明文落库 | 正式商用前按 COMP-008/合规评估决定是否开启加密与迁移方案（涉及配置/数据迁移，红线 #2/#3） |
 | parent-h5 展示 | 服务端已提供 trends/weeklyReport 字段与 `/assessment/weekly` 接口；前端页仍只展示原基础字段 | 后续前端迭代补充趋势/周报/等级行动卡展示（本轮服务端范围） |
