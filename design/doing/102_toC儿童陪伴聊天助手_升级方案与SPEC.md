@@ -165,9 +165,9 @@
 
 ### 3.4 家长端（parent-h5）
 
-- 新增「成长观察」页（`pages/toc-assessment/index`，路由 `/toc/assessment`）：展示孩子等级、摘要、维度、提醒、建议与免责声明；
+- 新增「成长观察」页（`pages/toc-assessment/index`，路由 `/toc/assessment`）：展示孩子等级、摘要、维度、提醒、建议与免责声明；**2026-12-20 TOC-UP-008 补齐**近 4 周变化（周对比/4 周桶/30 天月报/观察条数）与「本周成长周报」（周期/highlights/兴趣演变），周报失败局部降级；
   从档案页每个孩子的「成长观察」入口进入；文案去心理学术语（不使用「心理评估/诊断」作为标题，统一「成长观察」）。
-- 新端点常量 `tocAssessment`（`/api/v1/toc/profiles/{profileId}/assessment`, GET），服务层 `getTocAssessment(profileId)`。
+- 新端点常量 `tocAssessment`（`/api/v1/toc/profiles/{profileId}/assessment`, GET）与 `tocAssessmentWeekly`（`/weekly`, GET），服务层 `getTocAssessment(profileId)` / `getTocAssessmentWeekly(profileId)`。
 - 无原始对话展示；L3/L4 显示醒目但不恐吓的家长行动建议。
 
 ### 3.5 验收标准（EARS，Phase A）
@@ -313,7 +313,7 @@
 
 **过程中发现并修复的问题**：① 隐私删除后异步观察重建孤立画像（改画像缺失跳过 + afterCommit，清理孤立测试行并复测 0）；② Spring AI 默认 10s 读超时 + 观察 15s 超时导致提炼失败（改 60s 读超时 + 30s 观察超时，正常/风险会话观察均成功）；③ TOC 风险事件误走学校教师通知（改 TOC needsNotify=false）；④ 韧性维度未读 `coping_skills` 映射；⑤ 质量评估/擦除覆盖缺口均已修复并测试。
 
-**剩余（非本轮服务端范围）**：~~voice-service 镜像构建中~~ → **2026-12-20 已启动 healthy 并完成 `/voice/analyze` 真实 ASR/SER 验证**；阿里云短信凭证/专用模板待提供；parent-h5 新趋势/周报展示待前端迭代；固件 P0 已支持中文 UI/流式字幕/休息/hug（doing/101 2026-12-20 首次编译通过；显式 mode 入口与真机 E2E 待后续/连接硬件）；CI 两项既有失败已于 2026-12-20 授权修复并 CI 全绿（DOC-135，run 50627655671：ubuntu-24.04 固定 + torch/torchaudio 2.10.0+cpu + frontend overrides + 镜像源 ARG；报告 `reports/ci-remediation-2026-12-20.md`）。
+**剩余（非本轮服务端范围）**：~~voice-service 镜像构建中~~ → **2026-12-20 已启动 healthy 并完成 `/voice/analyze` 真实 ASR/SER 验证**；阿里云短信凭证/专用模板待提供；~~parent-h5 新趋势/周报展示待前端迭代~~ → **2026-12-20 TOC-UP-008（DOC-136）已补齐**；固件 P0 已支持中文 UI/流式字幕/休息/hug（doing/101 2026-12-20 首次编译通过；显式 mode 入口与真机 E2E 待后续/连接硬件）；CI 两项既有失败已于 2026-12-20 授权修复并 CI 全绿（DOC-135，run 50627655671：ubuntu-24.04 固定 + torch/torchaudio 2.10.0+cpu + frontend overrides + 镜像源 ARG；报告 `reports/ci-remediation-2026-12-20.md`）。
 
 ---
 
@@ -349,10 +349,19 @@
 ### 登记为剩余发布门禁（需负责人/后续决策，不在本轮擅自变更）
 
 - 真实阿里云短信凭证与专用预警模板（含法务复核告知/预警/非诊断口径，红线 #7）；远程 UAT 仍 `SMS_PROVIDER=logging`、`ENCRYPTION_ENABLED=false`（商业化前需评估开启加密与数据迁移方案）。
-- parent-h5 尚未展示新 `trends`/周报字段（服务端已提供接口/字段；本轮按服务端范围未改前端）。
+- ~~parent-h5 尚未展示新 `trends`/周报字段~~ → **2026-12-20 TOC-UP-008 已补齐**（成长观察页展示近 4 周趋势/周对比/30 天月报/本周成长周报/兴趣演变；parent-h5 28 文件 236 测试 + tsc + build 通过，见 `reports/toc-parent-trends-weekly-2026-12-20.md`）。
 - CI 两项既有失败已修复（2026-12-20 授权，DOC-135）：`Backend Build & Test` Schema Snapshot Gate 固定 `runs-on: ubuntu-24.04`（runner 默认 26.04 无 `postgresql-client-16`）+ 输出 `pg_dump --version`；`voice-service` torch/torchaudio `2.6.0`→`2.10.0+cpu` 消除 CVE-2026-24747，同步 requirements/Dockerfile/prepare-funasr.sh；本地验证见 `reports/ci-remediation-2026-12-20.md`。
 - 硬件终端 doing/101（2026-12-20 已获授权并启动，DOC-134）：服务端已提供稳定联调契约（多孩选择、voice/analyze、续期防重放、签名 nonce 防重放、TTS/SSE、隐私删除、错误码 4xx/401 语义）；固件 HW-001~007/010/011 已完成并 ESP-IDF 5.4.5 首次编译通过（app 1,630,736 B / merged-bin 0x710000 B）；真机 HW-008/009/012 与 E2E 待连接硬件。
 - 设备首次上线自动注册的去中心化信任边界（`report/online` 无硬件证明，理论上可被抢先注册；真实硬件联调前建议评估 SN/设备码派生绑定或配对流程增强，涉及协议与固件设计，未擅自改协议）。
+
+---
+
+## 四sexies、家长端成长观察趋势与周报展示（2026-12-20，TOC-UP-008 / DOC-136）
+
+- 端点/服务：`frontend/parent-h5/src/services/endpoints.ts` 新增 `tocAssessmentWeekly`；`services/toc.ts` 扩展 `TocAssessment.trends`（4 周桶/30 天月报/周对比/观察条数）与 `TocAssessmentWeeklyReport`/`TocAssessmentInterestEvolution` 类型，新增 `getTocAssessmentWeekly(profileId)`。
+- 页面：`pages/toc-assessment/index.tsx` 并行加载 `/assessment` 与 `/assessment/weekly`；新增「近 4 周变化」（周对比方向、每周等级/陪伴次数/对话轮次/负面占比/风险计数、近 30 天月报、已记录观察条数）与「本周成长周报」（报告周期、highlights、持续兴趣/新发现兴趣）卡片；周报接口失败时仅局部提示，不阻塞基础成长观察展示。
+- 验证：`TocAssessmentPage.test.tsx` 新增趋势/周报/降级用例；`apiContract.test.ts` 覆盖新端点；parent-h5 全量 **28 文件 / 236 测试通过** + `tsc --noEmit` 通过 + `npm run build` 通过；无后端/schema 变更，未推送/部署/发布。
+- 报告：`reports/toc-parent-trends-weekly-2026-12-20.md`。
 
 ---
 
@@ -360,5 +369,5 @@
 
 - 现有引擎：`backend/counseling-ai/src/main/resources/prompts/system/system_student_companion_zh-CN_v1.0.0.md`、`PromptAssemblyService`、`ConversationRiskProcessor`、`ConfidentialityNotice`、`TocDataEraser`、`SmsService`
 - 关联设计：`design/doing/100`、`design/doing/101`、`design/his/85`、`design/frozen/89`
-- 本专题新增代码：`prompts/system/system_toc_companion_zh-CN_v1.0.0.md`、`TocAssessmentService`、`TocGuardianAlertService`、`TocAssessmentController`、parent-h5 `toc-assessment` 页
+- 本专题新增代码：`prompts/system/system_toc_companion_zh-CN_v1.0.0.md`、`TocAssessmentService`、`TocGuardianAlertService`、`TocAssessmentController`、parent-h5 `toc-assessment` 页（TOC-UP-008 补齐趋势/周报展示）
 - 2026-12-19 负责人第二条指令：本专题完成后**全面更新本项目所有关联文档**（主设计文档 / TASK-TRACKER / BEACON / DESIGN-OVERVIEW / README / STRUCTURE / DEPLOY-GUIDE 等），届时统一盘点并回写。

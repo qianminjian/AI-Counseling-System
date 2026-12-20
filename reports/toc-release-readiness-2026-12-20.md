@@ -29,7 +29,7 @@
 | 会话后观察/评估 | `AUX_TOC_001` 清洗落库（`toc_observations` ≤20，无原文）、`trends`（4 周桶/月报/周对比）、完整周报 `/assessment/weekly` | 同等级周对比按负面占比/风险变化判定方向；过滤输出安全系统事件 |
 | 家长预警 | `TocGuardianAlertService` ORANGE/RED、泛化文案、`SmsService.sendGuardianAlert`（logging/aliyun 专用模板）、Redis 去重 | 去重升级为真正滚动 1h，失败释放去重键可重试 |
 | 隐私擦除 | `TocDataEraser` 清 DB 多表 + `TocPrivacyService` 解绑/删档案/禁用账号 + 审计 | 补清 Redis 对话缓存/会话状态/usage/预警键与 `device_preferences`；凭证即时失效 |
-| 家长端 H5 | toC 登录/档案/设备/偏好/隐私/成长观察页（233 测试） | 本轮未改（服务端范围）；新 trends/周报字段前端展示待后续迭代 |
+| 家长端 H5 | toC 登录/档案/设备/偏好/隐私/成长观察页（2026-12-20 TOC-UP-008 后 236 测试） | 本轮服务端范围未改；**后续 TOC-UP-008（DOC-136）已补齐 trends/周报/兴趣演变展示（`reports/toc-parent-trends-weekly-2026-12-20.md`）** |
 | 语音/TTS | `/api/v1/voice/analyze`（multipart≤10MB，内存处理）、`/api/v1/tts/synthesize`（≤500 字） | `voice-service` 启动并实测真实 ASR/SER 返回；TTS 音频 200 |
 | 运维/CI | Docker Compose 独立项目、片段式 nginx、Prometheus/Actuator | 远程部署 healthy；CI 两项既有失败已修复（DOC-135：ubuntu-24.04 固定 + torch 2.10.0+cpu） |
 
@@ -85,7 +85,7 @@
 | CI 既有失败 2：Dependency Vulnerability Scan | ✅ 2026-12-20 已修复（DOC-135）：`voice-service` torch/torchaudio `2.6.0`→`2.10.0`（+cpu）消除 CVE-2026-24747，同步 Dockerfile/requirements/prepare-funasr.sh；推送后 frontend Trivy 新暴露 source-map-js/adm-zip/sharp 高危亦通过 overrides+lock 升级修复；本地 voice pytest 56 passed/1 skipped、student-h5 975 tests、parent-h5 233 tests + 双端 build 通过 | 详见 `reports/ci-remediation-2026-12-20.md`；CI run 50627655671 Dependency Vulnerability Scan success（backend+frontend） |
 | 真实短信 | 远程 `SMS_PROVIDER=logging`，`MINDSAFE_SMS_ALIYUN_ALERT_TEMPLATE_CODE` 为空；真实预警短信未发送（日志回显） | 需负责人提供阿里云凭证/签名/专用模板（变量 `level`）+ 法务复核文案（红线 #7）；启用后设 `MINDSAFE_SMS_LOGGING_ECHO_CODE=false` |
 | 字段加密 | 远程 `ENCRYPTION_ENABLED=false`（配置了密钥但未启用），数据明文落库 | 正式商用前按 COMP-008/合规评估决定是否开启加密与迁移方案（涉及配置/数据迁移，红线 #2/#3） |
-| parent-h5 展示 | 服务端已提供 trends/weeklyReport 字段与 `/assessment/weekly` 接口；前端页仍只展示原基础字段 | 后续前端迭代补充趋势/周报/等级行动卡展示（本轮服务端范围） |
+| parent-h5 展示 | ✅ 2026-12-20 TOC-UP-008（DOC-136）已补齐趋势/周报/兴趣演变展示（`reports/toc-parent-trends-weekly-2026-12-20.md`；parent-h5 28 文件 236 测试 + tsc + build 通过） | 可继续优化展示细节（行动卡文案等，非阻塞） |
 | 硬件终端 | doing/101（HW-001~013）仍暂缓；ESP-IDF 安装需负责人执行/授权（红线 #5） | 服务端契约已就绪（多孩选择、voice/analyze、TTS/SSE、renew/nonce、隐私删除、清晰 4xx/401）；提醒负责人按 doing/101 启动硬件联调 |
 | 设备首次上线信任边界 | `report/online` 首次免 token 自动注册；若设备码/SN 被抢先注册，后续绑定前存在凭证残留设计面（协议级） | 真实硬件量产/联调前建议评估 SN↔deviceCode 派生校验或配对证明协议增强（涉及协议与固件，不在本轮擅自改设计） |
 | 远程备份卷/OpenAPI 快照 | 备份卷探测遗留 `deploy_dbbackups`；`frontend/student-h5/src/__contract__/openapi.json` 未包含新增 TOC 端点（既有遗留） | 发版前设置 `BACKUP_VOLUME=mindsafe_dbbackups` 并确认备份 cron；刷新 OpenAPI 快照（需可访问运行后端 `/api-docs`） |
@@ -104,6 +104,5 @@
 - 正式发布测试前建议按以下门禁顺序：
   1. 提供/确认短信通道、加密开关与法务口径（红线 #7）；
   2. 修复 CI 两项失败并确认 CI 全绿；
-  3. parent-h5 接入新趋势/周报展示（可选但建议体验一致）；
-  4. 启动 doing/101 硬件联调（在 ESP-IDF 安装授权后），按 doing/100 §7.3 真机矩阵逐项验证；联调时重点验证 `voice/analyze` 真实录音、多孩选择、无网/断连重试、30 分钟使用限制、RED 安全回复与 TTS 静默（204）、nonce 签名全链路（可先 LOG 再 ENFORCE）。
+    4. 启动 doing/101 硬件联调（在 ESP-IDF 安装授权后），按 doing/100 §7.3 真机矩阵逐项验证；联调时重点验证 `voice/analyze` 真实录音、多孩选择、无网/断连重试、30 分钟使用限制、RED 安全回复与 TTS 静默（204）、nonce 签名全链路（可先 LOG 再 ENFORCE）。
 - 提醒：根据 `design/doing/101` 与持久化待办，硬件终端编程目前暂缓；服务端 toC 全流程已达到可联调状态，后续可提醒负责人启动硬件实施。
