@@ -1,5 +1,7 @@
 # CI 两项失败修复报告（2026-12-20，DOC-135）
 
+> **最终结果（2026-12-20）**：CI run [`50627655671`](https://github.com/qianminjian/AI-Counseling-System/actions/runs/50627655671)（head `311fd9a2`）**全部 13 个 job 通过 / conclusion=success**（Backend Build & Test、Dependency Vulnerability Scan（backend+frontend）、JDK 25 Compile Smoke、Shell Tools Test、四端 Frontend Build Check、Python Services Test（tts/voice）、Docker Build Smoke（tts/voice）；WeCom Notify on Failure skipped）。
+
 > 范围：项目负责人 2026-12-20 授权修复 `.github/workflows/ci.yml`（红线 #2）与语音依赖升级评估。
 > 触发背景：push `ba9a0e5b..77479dd0` 后 CI run `50619812488` 仅两项 job 失败：
 > 1. `Backend Build & Test` → `Schema Snapshot Gate`：`E: Unable to locate package postgresql-client-16`（exit 100）
@@ -34,7 +36,7 @@
 - **现象**：run `50623744181` 的 `Docker Build Smoke (voice-service)` 在 35 分钟超时被取消（`cancelled`）；失败日志显示 apt 步骤 `Get:5 https://mirrors.aliyun.com/debian trixie-updates ...` 等待 225s、`Fetched 10.2 MB in 3min 53s (44.0 kB/s)`，随后安装 ffmpeg 依赖 ~178 个包持续下载至 1982s 仍未完成。
 - **根因**：GitHub Actions runner 位于 Azure centralus（北美），访问阿里云 Debian 镜像极慢；此前成功依赖 GHA 构建缓存（旧层命中），本次 torch/CVE 修复触发层重建后暴露。不是 torch 2.10 不兼容（本地 import/fbank 冒烟通过）。
 - **修复**：`voice-service/Dockerfile` 与 `tts-service/Dockerfile` 增加 `ARG APT_MIRROR=https://mirrors.aliyun.com` / `ARG PIP_INDEX_URL=https://mirrors.aliyun.com/pypi/simple/`（生产/国内 deploy 默认仍走阿里云不变）；`.github/workflows/ci.yml` 的 `docker-build-smoke` 通过 `build-args` 覆盖为 `APT_MIRROR=http://deb.debian.org` 与 `PIP_INDEX_URL=https://pypi.org/simple/`，使北美 runner 使用就近源，Docker Build Smoke 回归分钟级。
-- **说明**：本地无 Docker daemon，未在本机重跑镜像构建；由下一次 CI run 的 `Docker Build Smoke (tts/voice)` 验证。
+- **CI 验证结果**：run `50627655671` 中 `Docker Build Smoke (tts/voice) (tts-service)` 与 `(voice-service)` 均 **success**（voice-service 含 torch 2.10.0+cpu / torchaudio 2.10.0+cpu / funasr 1.4.29 import 冒烟通过）；本地无 Docker daemon 未在本机重建镜像。
 
 ### 2. torch 2.6.0 CVE-2026-24747 升级
 

@@ -313,7 +313,7 @@
 
 **过程中发现并修复的问题**：① 隐私删除后异步观察重建孤立画像（改画像缺失跳过 + afterCommit，清理孤立测试行并复测 0）；② Spring AI 默认 10s 读超时 + 观察 15s 超时导致提炼失败（改 60s 读超时 + 30s 观察超时，正常/风险会话观察均成功）；③ TOC 风险事件误走学校教师通知（改 TOC needsNotify=false）；④ 韧性维度未读 `coping_skills` 映射；⑤ 质量评估/擦除覆盖缺口均已修复并测试。
 
-**剩余（非本轮服务端范围）**：~~voice-service 镜像构建中~~ → **2026-12-20 已启动 healthy 并完成 `/voice/analyze` 真实 ASR/SER 验证**；阿里云短信凭证/专用模板待提供；parent-h5 新趋势/周报展示待前端迭代；固件 P0 已支持中文 UI/流式字幕/休息/hug（doing/101 2026-12-20 首次编译通过；显式 mode 入口与真机 E2E 待后续/连接硬件）；CI 两项既有失败已于 2026-12-20 授权修复（DOC-135：ubuntu-24.04 固定 + torch/torchaudio 2.10.0+cpu；报告 `reports/ci-remediation-2026-12-20.md`）。
+**剩余（非本轮服务端范围）**：~~voice-service 镜像构建中~~ → **2026-12-20 已启动 healthy 并完成 `/voice/analyze` 真实 ASR/SER 验证**；阿里云短信凭证/专用模板待提供；parent-h5 新趋势/周报展示待前端迭代；固件 P0 已支持中文 UI/流式字幕/休息/hug（doing/101 2026-12-20 首次编译通过；显式 mode 入口与真机 E2E 待后续/连接硬件）；CI 两项既有失败已于 2026-12-20 授权修复并 CI 全绿（DOC-135，run 50627655671：ubuntu-24.04 固定 + torch/torchaudio 2.10.0+cpu + frontend overrides + 镜像源 ARG；报告 `reports/ci-remediation-2026-12-20.md`）。
 
 ---
 
