@@ -2,6 +2,7 @@
 
 ### 代码与测试
 
+- fix(toc): 2026-12-20 toC 家长端设备偏好面板修复（TOC-UP-010，DOC-138）：parent-h5 `toc-devices` 展开偏好时加载已保存 GET（原从未调用 GET、始终以默认值保存覆盖），按后端语义区分无偏好（10003 + `该设备无偏好设置`）与加载失败（失败禁用保存防默认值覆盖），请求序号防迟到 GET/旧保存响应污染新面板，同设备并发保存去重/保存期间锁定草稿/重开等待在途 PUT 后 GET；隔离 mktemp 副本红测→定向 43 + 全量 28 文件 247 测试 + tsc + build 全绿；无后端/API/schema 变更；未推送/部署/发布
 - test(contract): 2026-12-20 刷新 OpenAPI 契约快照（TOC-UP-009，DOC-137）：隔离本机非生产后端由实际控制器 `/api-docs` 重新生成 `frontend/student-h5/src/__contract__/openapi.json`（121 paths/93 schemas → 192 paths/139 schemas，+71/-0，补齐 ToC/设备/家长端点）；`ContractOpenApiIT` 以 `mvn -o` 离线通过 5/5；student-h5 新增防过期断言（先红后绿），全量 78 文件 976 测试 + tsc 全绿；未连接生产/真实数据、未安装软件/配置凭据、未推送/部署/发布
 - feat(toc): 2026-12-20 toC 家长端成长观察趋势/周报展示（TOC-UP-008，DOC-136）：parent-h5 新增 `tocAssessmentWeekly` 端点/类型/服务，成长观察页并行加载并展示近 4 周变化（周对比/4 周桶/30 天月报/观察条数）与本周成长周报（周期/highlights/持续兴趣/新发现兴趣），周报失败局部降级；parent-h5 28 文件 236 测试 + tsc + build 全绿
 - fix(ci): 2026-12-20 CI 两项既有失败修复（DOC-135，负责人授权）：`backend-build-test` 固定 `runs-on: ubuntu-24.04`（`ubuntu-latest` 实测 ubuntu-26.04 无 `postgresql-client-16`）+ 输出 `pg_dump --version`；`voice-service` torch/torchaudio `2.6.0`→`2.10.0`（Dockerfile `2.10.0+cpu`）消除 CVE-2026-24747，同步 `deploy/scripts/prepare-funasr.sh`（官方 PyTorch CPU 源 extra-index、修复 funasr 版本约束未加引号）；`prepare-funasr-test.sh` 增加版本/引号断言；本地 voice-service pytest 56 passed/1 skipped、`torch 2.10.0 + torchaudio 2.10.0 + funasr 1.4.29` import/resample/fbank 冒烟通过；frontend Trivy 新暴露高危修复：parent-h5 `source-map-js` 1.2.1→1.2.2，student-h5 `adm-zip` 0.6.0→0.6.1 / `sharp` 0.35.0→0.35.5 / `source-map-js` 1.2.1→1.2.2（overrides + lock 同步；student-h5 975 tests、parent-h5 233 tests、双端 build 通过）；Docker Build Smoke 超时修复：voice/tts Dockerfile 增加 `APT_MIRROR`/`PIP_INDEX_URL` ARG（默认阿里云），CI `build-args` 切换为 `http://deb.debian.org`/`https://pypi.org/simple/`（北美 runner 实测阿里云 apt 44kB/s 致 35min 超时）；CI run 50627655671 全部 13 job success
@@ -18,6 +19,7 @@
 
 ### 文档
 
+- docs: 2026-12-20 toC 设备偏好面板修复报告（TOC-UP-010，`reports/toc-preference-panel-fix-2026-12-20.md`）+ 同步 TASK-TRACKER、BEACON、design/12、design/05、发布就绪报告与 CHANGELOG
 - docs: 2026-12-20 OpenAPI 契约快照刷新报告（TOC-UP-009，`reports/openapi-snapshot-refresh-2026-12-20.md`）+ 同步 TASK-TRACKER、BEACON、design/05、toc-parent-trends-weekly、toc-release-readiness、toc-full-flow 与 CHANGELOG
 - docs: 2026-12-20 toC 家长端成长观察趋势/周报展示报告（TOC-UP-008，`reports/toc-parent-trends-weekly-2026-12-20.md`）+ 同步 doing/102、TASK-TRACKER、BEACON、DESIGN-OVERVIEW、design/12、发布就绪报告与 README/CHANGELOG
 - docs: 2026-12-20 远程 UAT voice-service 镜像同步升级验证记录（`reports/ci-remediation-2026-12-20.md` §五 + BEACON/TASK-TRACKER/doing/102/DEPLOY-GUIDE）：torch/torchaudio 2.10.0+cpu、image fc20d638d441、healthy/health UP/真实 WAV analyze 200、旧镜像回滚 tag 保留

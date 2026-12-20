@@ -29,7 +29,7 @@
 | 会话后观察/评估 | `AUX_TOC_001` 清洗落库（`toc_observations` ≤20，无原文）、`trends`（4 周桶/月报/周对比）、完整周报 `/assessment/weekly` | 同等级周对比按负面占比/风险变化判定方向；过滤输出安全系统事件 |
 | 家长预警 | `TocGuardianAlertService` ORANGE/RED、泛化文案、`SmsService.sendGuardianAlert`（logging/aliyun 专用模板）、Redis 去重 | 去重升级为真正滚动 1h，失败释放去重键可重试 |
 | 隐私擦除 | `TocDataEraser` 清 DB 多表 + `TocPrivacyService` 解绑/删档案/禁用账号 + 审计 | 补清 Redis 对话缓存/会话状态/usage/预警键与 `device_preferences`；凭证即时失效 |
-| 家长端 H5 | toC 登录/档案/设备/偏好/隐私/成长观察页（2026-12-20 TOC-UP-008 后 236 测试） | 本轮服务端范围未改；**后续 TOC-UP-008（DOC-136）已补齐 trends/周报/兴趣演变展示（`reports/toc-parent-trends-weekly-2026-12-20.md`）** |
+| 家长端 H5 | toC 登录/档案/设备/偏好/隐私/成长观察页（2026-12-20 TOC-UP-008/010 后 247 测试） | 本轮服务端范围未改；**后续 TOC-UP-008（DOC-136）已补齐 trends/周报/兴趣演变展示（`reports/toc-parent-trends-weekly-2026-12-20.md`）** |
 | 语音/TTS | `/api/v1/voice/analyze`（multipart≤10MB，内存处理）、`/api/v1/tts/synthesize`（≤500 字） | `voice-service` 启动并实测真实 ASR/SER 返回；TTS 音频 200 |
 | 运维/CI | Docker Compose 独立项目、片段式 nginx、Prometheus/Actuator | 远程部署 healthy；CI 两项既有失败已修复（DOC-135：ubuntu-24.04 固定 + torch 2.10.0+cpu） |
 
@@ -85,7 +85,7 @@
 | CI 既有失败 2：Dependency Vulnerability Scan | ✅ 2026-12-20 已修复（DOC-135）：`voice-service` torch/torchaudio `2.6.0`→`2.10.0`（+cpu）消除 CVE-2026-24747，同步 Dockerfile/requirements/prepare-funasr.sh；推送后 frontend Trivy 新暴露 source-map-js/adm-zip/sharp 高危亦通过 overrides+lock 升级修复；本地 voice pytest 56 passed/1 skipped、student-h5 975 tests、parent-h5 233 tests + 双端 build 通过 | 详见 `reports/ci-remediation-2026-12-20.md`；CI run 50627655671 Dependency Vulnerability Scan success（backend+frontend） |
 | 真实短信 | 远程 `SMS_PROVIDER=logging`，`MINDSAFE_SMS_ALIYUN_ALERT_TEMPLATE_CODE` 为空；真实预警短信未发送（日志回显） | 需负责人提供阿里云凭证/签名/专用模板（变量 `level`）+ 法务复核文案（红线 #7）；启用后设 `MINDSAFE_SMS_LOGGING_ECHO_CODE=false` |
 | 字段加密 | 远程 `ENCRYPTION_ENABLED=false`（配置了密钥但未启用），数据明文落库 | 正式商用前按 COMP-008/合规评估决定是否开启加密与迁移方案（涉及配置/数据迁移，红线 #2/#3） |
-| parent-h5 展示 | ✅ 2026-12-20 TOC-UP-008（DOC-136）已补齐趋势/周报/兴趣演变展示（`reports/toc-parent-trends-weekly-2026-12-20.md`；parent-h5 28 文件 236 测试 + tsc + build 通过） | 可继续优化展示细节（行动卡文案等，非阻塞） |
+| parent-h5 展示 | ✅ 2026-12-20 TOC-UP-008（DOC-136）已补齐趋势/周报/兴趣演变展示（`reports/toc-parent-trends-weekly-2026-12-20.md`；parent-h5 28 文件 236 测试 + tsc + build 通过）；TOC-UP-010（DOC-138）修复设备偏好面板加载/保存竞态（28 文件 247 测试 + tsc + build 通过，`reports/toc-preference-panel-fix-2026-12-20.md`） | 可继续优化展示细节（行动卡文案等，非阻塞） |
 | 硬件终端 | doing/101（HW-001~013）仍暂缓；ESP-IDF 安装需负责人执行/授权（红线 #5） | 服务端契约已就绪（多孩选择、voice/analyze、TTS/SSE、renew/nonce、隐私删除、清晰 4xx/401）；提醒负责人按 doing/101 启动硬件联调 |
 | 设备首次上线信任边界 | `report/online` 首次免 token 自动注册；若设备码/SN 被抢先注册，后续绑定前存在凭证残留设计面（协议级） | 真实硬件量产/联调前建议评估 SN↔deviceCode 派生校验或配对证明协议增强（涉及协议与固件，不在本轮擅自改设计） |
 | OpenAPI 快照 | ✅ 2026-12-20 TOC-UP-009（DOC-137）已刷新：`frontend/student-h5/src/__contract__/openapi.json` 121/93 → 192/139 paths/schemas（+71/-0，补齐 ToC/设备/家长端点）；隔离本机非生产后端实际控制器生成，`ContractOpenApiIT` 离线 5/5、student-h5 976 测试 + tsc 全绿 | 详 `reports/openapi-snapshot-refresh-2026-12-20.md`；隔离环境不等同生产依赖联调/上线验证 |
