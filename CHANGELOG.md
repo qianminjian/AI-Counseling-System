@@ -16,6 +16,7 @@
 
 ### 文档
 
+- docs: 2026-12-20 远程 UAT voice-service 镜像同步升级验证记录（`reports/ci-remediation-2026-12-20.md` §五 + BEACON/TASK-TRACKER/doing/102/DEPLOY-GUIDE）：torch/torchaudio 2.10.0+cpu、image fc20d638d441、healthy/health UP/真实 WAV analyze 200、旧镜像回滚 tag 保留
 - docs: 2026-12-20 CI 两项失败修复报告（DOC-135，`reports/ci-remediation-2026-12-20.md`）+ 同步 BEACON/TASK-TRACKER/DESIGN-OVERVIEW、design/04、doing/102、DEPLOY-GUIDE 与发布就绪报告
 - docs: 2026-12-20 硬件终端固件实施与首次编译报告（DOC-134，`reports/hardware-terminal-implementation-2026-12-20.md`）+ 同步 doing/100/101、TASK-TRACKER、BEACON、DESIGN-OVERVIEW、firmware README、README/CHANGELOG/STRUCTURE 与 THIRD_PARTY_NOTICES（字体 OFL）
 - docs: 2026-12-20 doing/102 发布就绪加固与多场景验证报告（DOC-133，`reports/toc-release-readiness-2026-12-20.md`）+ 同步 doing/102 §四quinquies、doing/100 §4.5 加固补充、BEACON/TASK-TRACKER/DESIGN-OVERVIEW、README/CHANGELOG/DEPLOY-GUIDE 与测试/架构/家长端文档基准数（后端 2631、模拟器 PASS=64、voice-service healthy）

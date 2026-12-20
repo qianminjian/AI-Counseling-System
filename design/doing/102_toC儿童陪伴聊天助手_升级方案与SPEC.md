@@ -341,7 +341,7 @@
 ### 多场景验证结果（2026-12-20）
 
 - 本地后端全量单测：**2631 tests，0 failures / 0 errors / 0 skipped，BUILD SUCCESS**（新增 `TocAccountGuardTest` 及既有 Toc/Device/Auth/Assessment/Safety 测试扩展）。
-- 远程 UAT（https://yun.gxjugu.com，无 schema 变更，重建 backend healthy；`voice-service` 已启动 healthy，`ASR=dashscope + SER=emotion2vec+`）：
+- 远程 UAT（https://yun.gxjugu.com，无 schema 变更，重建 backend healthy；`voice-service` 已启动 healthy，`ASR=dashscope + SER=emotion2vec+`；**2026-12-20 voice-service 镜像已升级 torch/torchaudio 2.10.0+cpu 并验证 healthy/真实 WAV analyze 200**）：
   - 增强版 `tests/e2e/toc-device-sim.py --wav <16k_mono.wav>`：**PASS=64 FAIL=0**；新增覆盖：错误验证码/档案边界参数/偏好超长参数 400、多孩 `config/pull`（2 孩）与未传 profileId 要求选择、孩子 token 访问家长端点 403、家长 token 访问学生对话 401、续期错误签名/重放 401、隐私删除后旧家长/孩子 token 立即 401、旧 refreshToken 刷新 401、删除后 `config/pull` 无 children/无残留偏好；`voice/analyze` 真实 ASR 返回非空文本（text_len=13）+ emotion，TTS 音频 200、SSE 真实模型回复。
   - 专项核验：隐私删除后 DB（users/profiles/sessions/risk/toc_profiles/active_accounts/device_preferences）相关计数 0，Redis `chat:memory`/`session:state`/`usage:time`/`toc:guardian-alert` 残留 0（仅 1 分钟以内 `ratelimit` 瞬态键自然过期）。
   - UAT 遗留测试账号清理：通过修复后的隐私删除 API 清理 12 个历史 ACTIVE 合成测试账号（全部返回成功）；TOC 租户业务表计数清零。

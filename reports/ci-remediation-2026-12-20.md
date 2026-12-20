@@ -64,7 +64,23 @@
 | `npm ci --legacy-peer-deps --dry-run`（两前端） | 通过（lock 与 package.json 同步，与 CI 语义一致） |
 | `git diff --check` | 通过 |
 
-> 说明：本地未启动 Docker daemon，因此未在本机重建 voice-service 镜像；CI `Docker Build Smoke (tts/voice)` 会在本次涉及 `backend/voice-service/**` 的推送中自动构建镜像并做 import 冒烟；远程 UAT voice 镜像仍为修复前镜像（未擅自部署）。
+> 说明：本地未启动 Docker daemon，因此未在本机重建 voice-service 镜像；CI `Docker Build Smoke (tts/voice)` 会在本次涉及 `backend/voice-service/**` 的推送中自动构建镜像并做 import 冒烟；远程 UAT voice 镜像升级见下方第五节（2026-12-20 已完成并验证）。
+
+## 五、后续：远程 UAT voice-service 镜像同步升级验证（2026-12-20）
+
+- **目标**：将远程 UAT（`mindsafe@116.8.109.229`，`/guju/mindsafe`，compose 项目 `mindsafe`）的 `voice-service` 镜像从 torch `2.6.0+cpu` 升级到 `2.10.0+cpu`（消除 CVE-2026-24747）并验证。
+- **操作**：
+  - rsync 同步 `backend/voice-service/`（16 文件中仅 `Dockerfile`、`requirements.txt` 内容变化）与 `deploy/scripts/prepare-funasr.sh` 到远程；未修改远程 `.env`；
+  - 备份旧镜像：`mindsafe/voice-service:local-pre-torch210-20261220`（image `9311b88e87e9`，2.32GB）；
+  - 构建：远程容器网络访问阿里云 Debian/PyTorch 源实测较慢（8MB 约 120s），因此使用临时构建上下文（不修改仓库/远程 `Dockerfile`），构建参数 `APT_MIRROR=https://mirrors.ustc.edu.cn`、`PIP_INDEX_URL=https://pypi.tuna.tsinghua.edu.cn/simple/`，torch/torchaudio `2.10.0+cpu` 轮子取自阿里云 PyTorch 镜像（`mirrors.aliyun.com/pytorch-wheels/cpu`，sha256：torch `b7cb1ec66cefb90f…`、torchaudio `d578c9bc636623c8…`），通过 BuildKit bind mount 注入不额外增大镜像层；
+  - 新镜像：`mindsafe/voice-service:local`（image `fc20d638d441`，2.34GB）；
+  - 部署：`docker compose -p mindsafe --env-file .env -f docker-compose.prod.yml up -d --no-build voice-service`，仅重建 `mindsafe-voice`（backend/tts/pg/redis/nginx 均未改动）。
+- **验证结果**：
+  - `mindsafe-voice` 状态 **healthy**；容器内版本：`torch 2.10.0+cpu` / `torchaudio 2.10.0+cpu` / `funasr 1.4.29`；
+  - `GET /health`（容器内）→ `{"status":"UP","asr_engine":"dashscope","asr_model":"DashScope-Paraformer-V2","ser_model":"emotion2vec_plus_large","ser_enabled":1,"asr_ready":1,"ser_ready":1}`；
+  - `mindsafe-backend`（192.168.128.5）仍 healthy，voice 日志可见 backend `GET /health` 200；
+  - 容器内真实 WAV `tmp/toc-probe-16k.wav` POST `/api/v1/voice/analyze` → **HTTP 200**：`text="你好波波，今天天气真开心。"`、`emotion.label="中性"`/`label_en="neutral"`/`confidence≈1.0`、`duration_seconds=3.06`；voice 日志 `分析完成 [ASR=dashscope, SER=on]: text_len=13, emotion=neutral(1.00), duration=3.1s` 且 `转写即删完成：已删除音频临时文件 2 个`（原始音频不落库）。
+- **回滚预案**：保留旧镜像 tag `mindsafe/voice-service:local-pre-torch210-20261220`；回滚时 retag 为 `mindsafe/voice-service:local` 后 `docker compose ... up -d --no-build voice-service`。
 
 ## 三、影响与回滚
 
