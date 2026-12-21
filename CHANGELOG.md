@@ -2,6 +2,7 @@
 
 ### 代码与测试
 
+- fix(parent): 2026-12-21 家长端同意管理页切换孩子授权状态竞态与二次确认残留修复（TOC-UP-013，DOC-141）：授权状态查询增加请求序号，仅当前孩子最新请求可更新状态/加载态；切换孩子重置二次确认，避免把对上一个孩子的确认状态用于新孩子；隔离 mktemp 副本完全 mock 红测 3 failed/17 passed → 定向 20 + 全量 28 文件 257 测试 + tsc + build 全绿；无后端/API/schema 变更；未推送/部署/发布
 - fix(parent): 2026-12-21 家长端情绪周报多孩子切换串孩与空态显示修复（TOC-UP-012，DOC-140）：周报加载增加请求序号，只允许最新请求更新页面；切换孩子立即清旧周报/错误并进入加载态，修复迟到成功/失败覆盖当前孩子与切换失败残留上个孩子周报；无绑定孩子时初始 loading 改为按孩子数量判断以显示既有空态（原 BUG-P-P06-01 因 loading 恒 true 未生效）；隔离 mktemp 副本 red→green（红 4 failed/11 passed → 定向 15 passed / 全量 28 文件 254 测试 + tsc + build 全绿）；无后端/API/schema 变更；未推送/部署/发布
 - fix(toc): 2026-12-20 toC 隐私控制页删除后跳转与失败处理修复（TOC-UP-011，DOC-139）：删除成功后隐藏删除入口、清本地会话并跳转登录页（原旧页未跳转）；删除请求失败不清会话/不跳转/不误报成功；跳转拒绝不误报删除失败并可重试；`clearTocSession` 同步抛异常显示清理失败警告并可重试（H5 存储静默失败不可检测限制已记录）；隔离 mktemp 副本完全 mock 红测→定向 46 + 全量 28 文件 250 测试 + tsc + build 全绿；无后端/API/schema 变更；未推送/部署/发布
 - fix(toc): 2026-12-20 toC 家长端设备偏好面板修复（TOC-UP-010，DOC-138）：parent-h5 `toc-devices` 展开偏好时加载已保存 GET（原从未调用 GET、始终以默认值保存覆盖），按后端语义区分无偏好（10003 + `该设备无偏好设置`）与加载失败（失败禁用保存防默认值覆盖），请求序号防迟到 GET/旧保存响应污染新面板，同设备并发保存去重/保存期间锁定草稿/重开等待在途 PUT 后 GET；隔离 mktemp 副本红测→定向 43 + 全量 28 文件 247 测试 + tsc + build 全绿；无后端/API/schema 变更；未推送/部署/发布
@@ -21,6 +22,7 @@
 
 ### 文档
 
+- docs: 2026-12-21 家长端同意管理页切换孩子状态竞态与二次确认残留修复报告（TOC-UP-013，`reports/toc-consent-child-switch-state-2026-12-21.md`）+ 同步 TASK-TRACKER、BEACON、design/12、design/05、发布就绪报告与 CHANGELOG
 - docs: 2026-12-21 家长端情绪周报多孩子切换串孩与空态显示修复报告（TOC-UP-012，`reports/toc-report-child-switch-race-2026-12-21.md`）+ 同步 TASK-TRACKER、BEACON、design/12、design/05、发布就绪报告与 CHANGELOG
 - docs: 2026-12-20 toC 隐私控制页删除后跳转修复报告（TOC-UP-011，`reports/toc-privacy-post-delete-navigation-2026-12-20.md`）+ 同步 TASK-TRACKER、BEACON、design/12、design/05、发布就绪报告与 CHANGELOG
 - docs: 2026-12-20 toC 设备偏好面板修复报告（TOC-UP-010，`reports/toc-preference-panel-fix-2026-12-20.md`）+ 同步 TASK-TRACKER、BEACON、design/12、design/05、发布就绪报告与 CHANGELOG
