@@ -29,6 +29,9 @@ export default function TocLoginPage() {
   const [cooldown, setCooldown] = useState(0)
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
+  const [sendingCode, setSendingCode] = useState(false)
+  const sendingCodeRef = useRef(false)
+  const authInFlightRef = useRef(false)
   // F-11（doing/98）：倒计时 interval 挂 ref，卸载时清理（原局部变量 timer 泄漏 → 卸载后仍 setState）
   const cooldownTimerRef = useRef<ReturnType<typeof setInterval> | null>(null)
   useEffect(() => () => {
@@ -36,16 +39,21 @@ export default function TocLoginPage() {
   }, [])
 
   const handleSendCode = async () => {
+    // 请求在途锁定：防止快速重复点击重复发送验证码/创建多个倒计时定时器
+    if (sendingCodeRef.current) return
     setError('')
     const phoneError = validateTocPhone(phone)
     if (phoneError) {
       setError(phoneError)
       return
     }
+    sendingCodeRef.current = true
+    setSendingCode(true)
     try {
       const result = await sendTocCode(phone.trim())
       setEchoCode(result.code ?? '')
       setCooldown(60)
+      if (cooldownTimerRef.current) clearInterval(cooldownTimerRef.current)
       cooldownTimerRef.current = setInterval(() => {
         setCooldown((c) => {
           if (c <= 1) {
@@ -57,10 +65,15 @@ export default function TocLoginPage() {
       }, 1000)
     } catch (e) {
       setError(e instanceof Error ? e.message : '发送失败')
+    } finally {
+      sendingCodeRef.current = false
+      setSendingCode(false)
     }
   }
 
   const doAuth = async (mode: 'register' | 'login') => {
+    // 登录/注册共享在途锁：防止重复点击或登录期间点注册造成并发会话请求
+    if (authInFlightRef.current) return
     setError('')
     const phoneError = validateTocPhone(phone)
     if (phoneError) {
@@ -72,6 +85,7 @@ export default function TocLoginPage() {
       setError(codeError)
       return
     }
+    authInFlightRef.current = true
     setLoading(true)
     try {
       const session = mode === 'register'
@@ -82,6 +96,7 @@ export default function TocLoginPage() {
     } catch (e) {
       setError(e instanceof Error ? e.message : '操作失败')
     } finally {
+      authInFlightRef.current = false
       setLoading(false)
     }
   }
@@ -113,10 +128,10 @@ export default function TocLoginPage() {
           <Button
             className='toc-login__code-btn'
             size='mini'
-            disabled={cooldown > 0}
+            disabled={cooldown > 0 || sendingCode}
             onClick={() => void handleSendCode()}
           >
-            {cooldown > 0 ? `${cooldown}s` : '获取验证码'}
+            {sendingCode ? '发送中...' : cooldown > 0 ? `${cooldown}s` : '获取验证码'}
           </Button>
         </View>
         {echoCode ? (
@@ -127,6 +142,7 @@ export default function TocLoginPage() {
           className='toc-login__submit'
           type='primary'
           loading={loading}
+          disabled={loading}
           onClick={() => void doAuth('login')}
         >
           登录
@@ -134,6 +150,7 @@ export default function TocLoginPage() {
         <Button
           className='toc-login__submit toc-login__submit--ghost'
           loading={loading}
+          disabled={loading}
           onClick={() => void doAuth('register')}
         >
           注册新账号

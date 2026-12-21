@@ -75,6 +75,9 @@ beforeEach(() => {
 describe('toC 登录页（TOC-001）', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    mockSendCode.mockReset().mockResolvedValue({ phone: '138****8000', expiresInSeconds: 300, code: '123456' })
+    mockLogin.mockReset().mockResolvedValue({ token: 't', familyAccountId: 'f1', phone: '138****8000', displayName: '家庭' })
+    mockRegister.mockReset().mockResolvedValue({ token: 't', familyAccountId: 'f1', phone: '138****8000', displayName: '家庭' })
   })
 
   it('空手机号点发送：展示校验错误且不调接口', async () => {
@@ -105,6 +108,56 @@ describe('toC 登录页（TOC-001）', () => {
     expect(screen.getByPlaceholderText('请输入验证码')).toBeInTheDocument()
     expect(screen.getByText('登录')).toBeInTheDocument()
     expect(screen.getByText('注册新账号')).toBeInTheDocument()
+  })
+
+  it('获取验证码请求在途时重复点击只发送一次', async () => {
+    let resolveSend!: (value: { phone: string; expiresInSeconds: number; code: string }) => void
+    mockSendCode.mockImplementationOnce(() => new Promise<{ phone: string; expiresInSeconds: number; code: string }>((resolve) => { resolveSend = resolve }))
+    render(<TocLoginPage />)
+    fireEvent.input(screen.getAllByPlaceholderText('请输入手机号')[0], { target: { value: '13800138000' } })
+    const sendBtn = screen.getByText('获取验证码')
+    fireEvent.click(sendBtn)
+    fireEvent.click(sendBtn)
+    expect(mockSendCode).toHaveBeenCalledTimes(1)
+    await act(async () => {
+      resolveSend({ phone: '138****8000', expiresInSeconds: 300, code: '123456' })
+      await Promise.resolve()
+    })
+    expect(await screen.findByText(/演示环境验证码：123456/)).toBeInTheDocument()
+  })
+
+  it('登录请求在途时重复点击只发起一次登录请求', async () => {
+    let resolveLogin!: (value: { token: string; refreshToken?: string; familyAccountId: string; phone: string; displayName: string }) => void
+    mockLogin.mockImplementationOnce(() => new Promise<{ token: string; refreshToken?: string; familyAccountId: string; phone: string; displayName: string }>((resolve) => { resolveLogin = resolve }))
+    render(<TocLoginPage />)
+    fireEvent.input(screen.getAllByPlaceholderText('请输入手机号')[0], { target: { value: '13900000000' } })
+    fireEvent.input(screen.getAllByPlaceholderText('请输入验证码')[0], { target: { value: '123456' } })
+    const loginBtn = screen.getByText('登录')
+    fireEvent.click(loginBtn)
+    fireEvent.click(loginBtn)
+    expect(mockLogin).toHaveBeenCalledTimes(1)
+    await act(async () => {
+      resolveLogin({ token: 't', refreshToken: 'r', familyAccountId: 'f1', phone: '139****0000', displayName: '家庭' })
+      await Promise.resolve()
+    })
+    await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith({ url: '/pages/toc-profiles/index' }))
+    expect(mockNavigate).toHaveBeenCalledTimes(1)
+  })
+
+  it('登录请求在途时点击注册不会并发发起注册请求', async () => {
+    let resolveLogin!: (value: { token: string; refreshToken?: string; familyAccountId: string; phone: string; displayName: string }) => void
+    mockLogin.mockImplementationOnce(() => new Promise<{ token: string; refreshToken?: string; familyAccountId: string; phone: string; displayName: string }>((resolve) => { resolveLogin = resolve }))
+    render(<TocLoginPage />)
+    fireEvent.input(screen.getAllByPlaceholderText('请输入手机号')[0], { target: { value: '13900000000' } })
+    fireEvent.input(screen.getAllByPlaceholderText('请输入验证码')[0], { target: { value: '123456' } })
+    fireEvent.click(screen.getByText('登录'))
+    fireEvent.click(screen.getByText('注册新账号'))
+    expect(mockRegister).not.toHaveBeenCalled()
+    await act(async () => {
+      resolveLogin({ token: 't', refreshToken: 'r', familyAccountId: 'f1', phone: '139****0000', displayName: '家庭' })
+      await Promise.resolve()
+    })
+    await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith({ url: '/pages/toc-profiles/index' }))
   })
 })
 
