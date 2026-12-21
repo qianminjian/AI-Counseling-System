@@ -1,5 +1,5 @@
 // doing/73 T3：ReportPage Taro 化测试（services mock + Taro 导航 mock + userEvent 点击）
-import { render, screen, waitFor } from '@testing-library/react'
+import { render, screen, waitFor, act } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import ReportPage from '../pages/report/index'
@@ -44,9 +44,17 @@ const mockReport = {
   emotionDistribution: { '开心': 3, '平静': 2 }
 }
 
+function deferred<T>() {
+  let resolve!: (value: T) => void
+  let reject!: (reason?: unknown) => void
+  const promise = new Promise<T>((res, rej) => { resolve = res; reject = rej })
+  return { promise, resolve, reject }
+}
+
 describe('ReportPage', () => {
   beforeEach(() => {
     vi.mocked(getUser).mockReturnValue(mockUser)
+    vi.mocked(getReport).mockClear()
     vi.mocked(getReport).mockResolvedValue(mockReport)
     vi.mocked(clearAuth).mockImplementation(() => {})
     vi.mocked(isAuthenticated).mockImplementation(() => true)
@@ -144,4 +152,70 @@ describe('ReportPage', () => {
     render(<ReportPage />)
     expect(mockedTaro.redirectTo).toHaveBeenCalledWith({ url: '/' })
   })
+
+  it('无绑定孩子时展示空态且不发起周报请求', () => {
+    vi.mocked(getUser).mockReturnValue({ ...mockUser, children: [] })
+    render(<ReportPage />)
+    expect(screen.getByText(/暂无绑定孩子/)).toBeInTheDocument()
+    expect(getReport).not.toHaveBeenCalled()
+  })
+
+  it('切换孩子后旧孩子的迟到响应不覆盖当前孩子周报', async () => {
+    const user = userEvent.setup()
+    const first = deferred<typeof mockReport>()
+    const second = deferred<typeof mockReport>()
+    vi.mocked(getReport).mockImplementation((studentUserId: string) => {
+      return studentUserId === 'c1' ? first.promise : second.promise
+    })
+    render(<ReportPage />)
+    await waitFor(() => expect(getReport).toHaveBeenCalledWith('c1'))
+    await user.click(screen.getByText('小红'))
+    await waitFor(() => expect(getReport).toHaveBeenCalledWith('c2'))
+    await act(async () => {
+      second.resolve({ ...mockReport, sessionCount: 2, totalTurns: 22, riskLabel: '小红状态' })
+      await Promise.resolve()
+    })
+    expect(await screen.findByText('小红状态')).toBeInTheDocument()
+    await act(async () => {
+      first.resolve({ ...mockReport, sessionCount: 1, totalTurns: 11, riskLabel: '小明状态' })
+      await Promise.resolve()
+    })
+    expect(screen.getByText('小红状态')).toBeInTheDocument()
+    expect(screen.queryByText('小明状态')).not.toBeInTheDocument()
+    expect(screen.queryByText('11')).not.toBeInTheDocument()
+  })
+
+  it('切换孩子后新请求失败：显示错误且不残留上一个孩子的周报', async () => {
+    const user = userEvent.setup()
+    vi.mocked(getReport).mockImplementation((studentUserId: string) => {
+      return studentUserId === 'c1' ? Promise.resolve(mockReport) : Promise.reject(new Error('小红周报加载失败'))
+    })
+    render(<ReportPage />)
+    expect(await screen.findByText('42')).toBeInTheDocument()
+    await user.click(screen.getByText('小红'))
+    expect(await screen.findByText('小红周报加载失败')).toBeInTheDocument()
+    expect(screen.queryByText('42')).not.toBeInTheDocument()
+    expect(screen.queryByText('良好')).not.toBeInTheDocument()
+  })
+
+  it('切换孩子后旧孩子的迟到失败不覆盖当前孩子的周报', async () => {
+    const user = userEvent.setup()
+    const first = deferred<typeof mockReport>()
+    vi.mocked(getReport).mockImplementation((studentUserId: string) => {
+      return studentUserId === 'c1'
+        ? first.promise
+        : Promise.resolve({ ...mockReport, sessionCount: 2, totalTurns: 22, riskLabel: '小红状态' })
+    })
+    render(<ReportPage />)
+    await waitFor(() => expect(getReport).toHaveBeenCalledWith('c1'))
+    await user.click(screen.getByText('小红'))
+    expect(await screen.findByText('小红状态')).toBeInTheDocument()
+    await act(async () => {
+      first.reject(new Error('旧请求失败'))
+      await Promise.resolve()
+    })
+    expect(screen.queryByText('旧请求失败')).not.toBeInTheDocument()
+    expect(screen.getByText('小红状态')).toBeInTheDocument()
+  })
+
 })

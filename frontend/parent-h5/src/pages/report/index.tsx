@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { View, Text, Button } from '@tarojs/components'
 import { getReport } from '../../services/index'
 import type { ReportData } from '../../services/index'
@@ -17,13 +17,14 @@ function formatWeekRange(weekStartIso: string): string {
 }
 
 export default function ReportPage() {
-  const [report, setReport] = useState<ReportData | null>(null)
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState('')
-  const [selectedChild, setSelectedChild] = useState<ChildInfo | null>(null)
-
   const user = getUser()
   const children = user?.children || []
+  const [report, setReport] = useState<ReportData | null>(null)
+  // BUG-P-P06-01 回归（TOC-UP-012）：无绑定孩子时不能停在永久 loading，空态需立即可见
+  const [loading, setLoading] = useState(children.length > 0)
+  const [error, setError] = useState('')
+  const [selectedChild, setSelectedChild] = useState<ChildInfo | null>(null)
+  const requestSeqRef = useRef(0)
 
   // 登录守卫：未登录跳回登录页（隐私数据页保护）
   useEffect(() => {
@@ -44,17 +45,33 @@ export default function ReportPage() {
     loadReport(selectedChild.userId)
   }, [selectedChild])
 
+  const handleSelectChild = (child: ChildInfo) => {
+    if (selectedChild?.userId === child.userId) return
+    // 切换孩子立即移除上一个孩子的周报/错误，避免新请求开始前短暂串孩展示
+    setReport(null)
+    setError('')
+    setLoading(true)
+    setSelectedChild(child)
+  }
+
   const loadReport = async (studentUserId: string) => {
+    const requestSeq = ++requestSeqRef.current
     setLoading(true)
     setError('')
+    setReport(null)
     try {
       const res = await getReport(studentUserId)
+      // 仅当前最新请求可更新页面，忽略切换孩子后的迟到响应/失败
+      if (requestSeq !== requestSeqRef.current) return
       // F-04：request 已解包 data，直接使用返回值
       setReport(res)
     } catch (err) {
+      if (requestSeq !== requestSeqRef.current) return
       setError(err instanceof Error ? err.message : '加载失败')
     } finally {
-      setLoading(false)
+      if (requestSeq === requestSeqRef.current) {
+        setLoading(false)
+      }
     }
   }
 
@@ -84,7 +101,7 @@ export default function ReportPage() {
             <Button
               key={c.userId}
               className={`child-tab ${selectedChild?.userId === c.userId ? 'active' : ''}`}
-              onClick={() => setSelectedChild(c)}
+              onClick={() => handleSelectChild(c)}
             >
               {c.nickname}
             </Button>
