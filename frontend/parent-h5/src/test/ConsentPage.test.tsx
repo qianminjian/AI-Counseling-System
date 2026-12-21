@@ -1,5 +1,5 @@
 // doing/73 T3：ConsentPage Taro 化测试（services mock + Taro 导航 mock + userEvent 点击）
-import { render, screen, waitFor } from '@testing-library/react'
+import { render, screen, waitFor, act } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import ConsentPage from '../pages/consent/index'
@@ -36,10 +36,25 @@ const mockUser = {
   ]
 }
 
+type MockConsentStatus = {
+  status: 'active' | 'withdrawn'
+  consentVersion?: string
+  consentedAt?: string
+  withdrawnAt?: string
+}
+
+function deferred<T>() {
+  let resolve!: (value: T) => void
+  const promise = new Promise<T>((res) => { resolve = res })
+  return { promise, resolve }
+}
+
 describe('ConsentPage', () => {
   beforeEach(() => {
     vi.mocked(getUser).mockReturnValue(mockUser)
+    vi.mocked(withdrawConsent).mockClear()
     vi.mocked(withdrawConsent).mockResolvedValue({ message: '已成功撤回授权' })
+    vi.mocked(getConsentStatus).mockClear()
     // BUG-P-P04-01：默认返回已授权状态，保证撤回流程可见
     vi.mocked(getConsentStatus).mockResolvedValue({
       status: 'active',
@@ -222,4 +237,89 @@ describe('ConsentPage', () => {
     expect(screen.getByText(/确认撤回？/)).toBeInTheDocument()
     expect(screen.getByText(/撤回后：孩子账号将被冻结，心理画像数据将被删除/)).toBeInTheDocument()
   })
+
+  it('切换孩子后旧孩子的迟到授权状态不覆盖当前孩子状态', async () => {
+    vi.mocked(getUser).mockReturnValue({
+      ...mockUser,
+      children: [
+        { userId: 'c1', nickname: '小明' },
+        { userId: 'c2', nickname: '小红' }
+      ]
+    })
+    const first = deferred<MockConsentStatus>()
+    vi.mocked(getConsentStatus).mockImplementation((studentUserId: string) => {
+      return studentUserId === 'c1'
+        ? first.promise
+        : Promise.resolve({ status: 'active', consentVersion: 'v2.0', consentedAt: '2026-08-02T10:00:00Z' })
+    })
+    const user = userEvent.setup()
+    render(<ConsentPage />)
+    await user.click(screen.getByText(/小明/))
+    expect(await screen.findByText('加载中...')).toBeInTheDocument()
+    await user.click(screen.getByText(/小红/))
+    await waitFor(() => expect(getConsentStatus).toHaveBeenCalledWith('c2'))
+    expect(await screen.findByText('v2.0')).toBeInTheDocument()
+    await act(async () => {
+      first.resolve({ status: 'withdrawn', consentVersion: 'v1.0', consentedAt: '2026-08-01T10:00:00Z', withdrawnAt: '2026-08-02T09:00:00Z' })
+      await Promise.resolve()
+    })
+    expect(screen.getByText('v2.0')).toBeInTheDocument()
+    expect(screen.queryByText('已撤回')).not.toBeInTheDocument()
+    expect(screen.queryByText('v1.0')).not.toBeInTheDocument()
+    expect(screen.getByText(/撤回「小红」的授权/)).toBeInTheDocument()
+  })
+
+  it('切换孩子后旧孩子迟到完成不提前结束新孩子授权状态加载', async () => {
+    vi.mocked(getUser).mockReturnValue({
+      ...mockUser,
+      children: [
+        { userId: 'c1', nickname: '小明' },
+        { userId: 'c2', nickname: '小红' }
+      ]
+    })
+    const first = deferred<MockConsentStatus>()
+    const second = deferred<MockConsentStatus>()
+    vi.mocked(getConsentStatus).mockImplementation((studentUserId: string) => {
+      return studentUserId === 'c1' ? first.promise : second.promise
+    })
+    const user = userEvent.setup()
+    render(<ConsentPage />)
+    await user.click(screen.getByText(/小明/))
+    expect(await screen.findByText('加载中...')).toBeInTheDocument()
+    await user.click(screen.getByText(/小红/))
+    await waitFor(() => expect(getConsentStatus).toHaveBeenCalledWith('c2'))
+    await act(async () => {
+      first.resolve({ status: 'withdrawn', consentVersion: 'v1.0', consentedAt: '2026-08-01T10:00:00Z', withdrawnAt: '2026-08-02T09:00:00Z' })
+      await Promise.resolve()
+    })
+    expect(screen.getByText('加载中...')).toBeInTheDocument()
+    expect(screen.queryByText('已撤回')).not.toBeInTheDocument()
+    await act(async () => {
+      second.resolve({ status: 'active', consentVersion: 'v2.0', consentedAt: '2026-08-02T10:00:00Z' })
+      await Promise.resolve()
+    })
+    expect(await screen.findByText('v2.0')).toBeInTheDocument()
+    expect(screen.getByText(/撤回「小红」的授权/)).toBeInTheDocument()
+  })
+
+  it('撤回二次确认期间切换孩子：重置确认状态，不误撤回新选孩子', async () => {
+    vi.mocked(getUser).mockReturnValue({
+      ...mockUser,
+      children: [
+        { userId: 'c1', nickname: '小明' },
+        { userId: 'c2', nickname: '小红' }
+      ]
+    })
+    const user = userEvent.setup()
+    render(<ConsentPage />)
+    await user.click(screen.getByText(/小明/))
+    expect(await screen.findByText(/撤回「小明」的授权/)).toBeInTheDocument()
+    await user.click(screen.getByText(/撤回「小明」的授权/))
+    expect(screen.getByText('确认撤回')).toBeInTheDocument()
+    await user.click(screen.getByText(/小红/))
+    expect(await screen.findByText(/撤回「小红」的授权/)).toBeInTheDocument()
+    expect(screen.queryByText('确认撤回')).not.toBeInTheDocument()
+    expect(withdrawConsent).not.toHaveBeenCalled()
+  })
+
 })

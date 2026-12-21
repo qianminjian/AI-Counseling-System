@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { View, Text, Button } from '@tarojs/components'
 import { withdrawConsent, getConsentStatus } from '../../services/index'
 import type { ConsentStatusData } from '../../services/index'
@@ -18,6 +18,7 @@ export default function ConsentPage() {
   const [selectedChild, setSelectedChild] = useState<ChildInfo | null>(null)
   const [consentStatus, setConsentStatus] = useState<ConsentStatusData | null>(null)
   const [statusLoading, setStatusLoading] = useState(false)
+  const statusRequestSeqRef = useRef(0)
 
   const user = getUser()
   const children = user?.children || []
@@ -31,17 +32,35 @@ export default function ConsentPage() {
 
   // BUG-P-P04-01：选择孩子后加载授权状态（已授权/已撤回 + 时间 + 版本）
   useEffect(() => {
+    const requestSeq = ++statusRequestSeqRef.current
     if (!selectedChild) {
       setConsentStatus(null)
+      setStatusLoading(false)
       return
     }
     setStatusLoading(true)
     setConsentStatus(null)
     getConsentStatus(selectedChild.userId)
-      .then(s => setConsentStatus(s))
-      .catch(() => setConsentStatus(null)) // 状态查询失败不阻塞撤回流程
-      .finally(() => setStatusLoading(false))
+      .then(s => {
+        // TOC-UP-013：仅当前孩子的最新请求可更新状态，忽略切换孩子后的迟到结果
+        if (requestSeq !== statusRequestSeqRef.current) return
+        setConsentStatus(s)
+      })
+      .catch(() => {
+        if (requestSeq !== statusRequestSeqRef.current) return
+        setConsentStatus(null) // 状态查询失败不阻塞撤回流程
+      })
+      .finally(() => {
+        if (requestSeq === statusRequestSeqRef.current) setStatusLoading(false)
+      })
   }, [selectedChild])
+
+  const handleSelectChild = (child: ChildInfo) => {
+    if (selectedChild?.userId === child.userId) return
+    // 切换孩子时重置二次确认，避免把对上一个孩子的确认状态用于新孩子
+    setConfirming(false)
+    setSelectedChild(child)
+  }
 
   const withdrawn = consentStatus?.status === 'withdrawn'
 
@@ -91,7 +110,7 @@ export default function ConsentPage() {
               <Button
                 key={c.userId}
                 className={`child-select-btn ${selectedChild?.userId === c.userId ? 'active' : ''}`}
-                onClick={() => setSelectedChild(c)}
+                onClick={() => handleSelectChild(c)}
               >
                 {c.nickname}（{c.gradeCode || ''}{c.classCode || ''}）
               </Button>
