@@ -6,13 +6,17 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
+import java.time.Instant;
 import java.util.Map;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -79,7 +83,30 @@ class DevicePreferenceServiceTest {
 
         assertThat(existing.getVolume()).isEqualTo(30);
         assertThat(existing.getVoicePersona()).isEqualTo("xiaobobo");
-        verify(preferenceMapper).updateById(existing);
+        verify(preferenceMapper).updatePreferenceFields(eq(existing.getPrefId()), eq(familyAccountId),
+                eq(deviceCode), eq(30), eq("xiaobobo"), isNull(), any(Instant.class));
+        verify(preferenceMapper, never()).updateById(any(DevicePreference.class));
+    }
+
+    @Test
+    @DisplayName("TOC-UP-021 set：更新偏好显式 SET 允许置 null（清空可选偏好持久化）")
+    void setUpdatesClearsOptionalFields() {
+        DevicePreference existing = new DevicePreference();
+        existing.setPrefId(UUID.randomUUID());
+        existing.setDeviceCode(deviceCode);
+        existing.setFamilyAccountId(familyAccountId);
+        existing.setVolume(60);
+        existing.setVoicePersona("xiaoxing");
+        existing.setDialoguePref("gentle");
+        when(preferenceMapper.selectOne(any())).thenReturn(existing);
+
+        service.setPreferences(familyAccountId, deviceCode, 60, null, "");
+
+        assertThat(existing.getVoicePersona()).isNull();
+        assertThat(existing.getDialoguePref()).isNull();
+        verify(preferenceMapper).updatePreferenceFields(eq(existing.getPrefId()), eq(familyAccountId),
+                eq(deviceCode), eq(60), isNull(), isNull(), any(Instant.class));
+        verify(preferenceMapper, never()).updateById(any(DevicePreference.class));
     }
 
     @Test

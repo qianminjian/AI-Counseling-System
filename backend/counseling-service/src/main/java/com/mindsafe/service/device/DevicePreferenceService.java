@@ -78,7 +78,9 @@ public class DevicePreferenceService {
             pref.setVoicePersona(persona);
             pref.setDialoguePref(dialogue);
             pref.setUpdatedAt(now);
-            preferenceMapper.updateById(pref);
+            // TOC-UP-021：显式 SET 允许清空可选偏好（updateById 默认 NOT_NULL 会跳过 null）
+            preferenceMapper.updatePreferenceFields(pref.getPrefId(), familyAccountId, deviceCode,
+                    pref.getVolume(), pref.getVoicePersona(), pref.getDialoguePref(), pref.getUpdatedAt());
         }
         return getPreferences(familyAccountId, deviceCode);
     }
