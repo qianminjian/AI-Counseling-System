@@ -22,9 +22,9 @@ echo "== DA-09 verify-model-names 测试 =="
 # ---- A. 真实仓库（脚本无 docker 依赖，仅 grep 文件） ----
 [ -f "$SCRIPT" ] && ok "脚本存在" || bad "脚本缺失: $SCRIPT"
 
-if bash "$SCRIPT" > /tmp/vmn-real.log 2>&1; then
+if bash "$SCRIPT" > "$TEST_ROOT/vmn-real.log" 2>&1; then
   ok "真实仓库模型名消费点全绿（退出 0）"
-  grep -q "全部通过" /tmp/vmn-real.log && ok "输出含全部通过结论" || bad "输出缺少通过结论"
+  grep -q "全部通过" "$TEST_ROOT/vmn-real.log" && ok "输出含全部通过结论" || bad "输出缺少通过结论"
 else
   bad "真实仓库应退出 0（消费点已漂移，先修复再接线）"
 fi

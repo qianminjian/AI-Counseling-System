@@ -17,6 +17,8 @@ SETUP="$ROOT/deploy/setup-server.sh"
 BACKUP_SH="$ROOT/deploy/backup.sh"
 RESTORE_SH="$ROOT/deploy/restore.sh"
 GUIDE="$ROOT/DEPLOY-GUIDE.md"
+PROBE_OUT=$(mktemp)
+trap 'rm -f "$PROBE_OUT"' EXIT
 
 FAILURES=0
 ok()   { echo "ok   - $1"; }
@@ -39,15 +41,15 @@ if [ -f "$COMMON" ]; then
     check "BACKUP_VOLUME 环境变量覆盖优先" "__TEST_VOL__" "$BACKUP_VOLUME"
 
     # 2a. 无环境变量 → mock docker 自动探测
-    env -u BACKUP_VOLUME bash -c 'docker() { echo "local_deploy_dbbackups"; }; source "$1"; echo "$BACKUP_VOLUME"' _ "$COMMON" > /tmp/bc_probe.out 2>/dev/null || true
-    check "无环境变量 → 自动探测 dbbackups 卷" "local_deploy_dbbackups" "$(cat /tmp/bc_probe.out)"
+    env -u BACKUP_VOLUME bash -c 'docker() { echo "local_deploy_dbbackups"; }; source "$1"; echo "$BACKUP_VOLUME"' _ "$COMMON" > "$PROBE_OUT" 2>/dev/null || true
+    check "无环境变量 → 自动探测 dbbackups 卷" "local_deploy_dbbackups" "$(cat "$PROBE_OUT")"
 
     # 2b. 探测为空 → 幂等自愈创建（OPS-P0-01，doing/96 契约）；创建失败才 fail-fast
     # 2b-1: 自愈创建成功 → 不退出，BACKUP_VOLUME=<project>_dbbackups（子 shell，不杀测试进程）
-    env -u BACKUP_VOLUME bash -c 'docker() { echo ""; }; source "$1"; echo "$BACKUP_VOLUME"' _ "$COMMON" > /tmp/bc_probe.out 2>/dev/null || true
-    case "$(cat /tmp/bc_probe.out)" in
+    env -u BACKUP_VOLUME bash -c 'docker() { echo ""; }; source "$1"; echo "$BACKUP_VOLUME"' _ "$COMMON" > "$PROBE_OUT" 2>/dev/null || true
+    case "$(cat "$PROBE_OUT")" in
         *_dbbackups) ok "探测为空 → 自愈创建成功，BACKUP_VOLUME=*_dbbackups" ;;
-        *) fail "探测为空 → 自愈创建成功，BACKUP_VOLUME=*_dbbackups (实际 [$(cat /tmp/bc_probe.out)])" ;;
+        *) fail "探测为空 → 自愈创建成功，BACKUP_VOLUME=*_dbbackups (实际 [$(cat "$PROBE_OUT")])" ;;
     esac
     # 2b-2: 自愈创建失败（mock docker volume create 返回 1）→ exit 1
     set +e
@@ -55,7 +57,6 @@ if [ -f "$COMMON" ]; then
     RC=$?
     set -e
     check "探测为空 + 创建失败 → exit 1" "1" "$RC"
-    rm -f /tmp/bc_probe.out
 else
     fail "backup-common.sh 不存在（待实现）"
 fi

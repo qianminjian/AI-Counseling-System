@@ -22,9 +22,9 @@ echo "== D-10 verify-config-passthrough 测试 =="
 # ---- A. 真实仓库（脚本无 docker 依赖，仅 grep 文件） ----
 [ -f "$SCRIPT" ] && ok "脚本存在" || bad "脚本缺失: $SCRIPT"
 
-if bash "$SCRIPT" > /tmp/vcp-real.log 2>&1; then
+if bash "$SCRIPT" > "$TEST_ROOT/vcp-real.log" 2>&1; then
   ok "真实仓库契约全绿（退出 0）"
-  grep -q "全部通过" /tmp/vcp-real.log && ok "输出含全部通过结论" || bad "输出缺少通过结论"
+  grep -q "全部通过" "$TEST_ROOT/vcp-real.log" && ok "输出含全部通过结论" || bad "输出缺少通过结论"
 else
   bad "真实仓库契约应退出 0（契约已漂移，先修复再接线）"
 fi
