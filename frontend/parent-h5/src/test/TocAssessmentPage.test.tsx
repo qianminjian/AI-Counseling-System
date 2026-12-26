@@ -143,4 +143,23 @@ describe('toC 成长观察页（doing/102）', () => {
     expect(screen.queryByText('小明')).not.toBeInTheDocument()
     expect(screen.getByText('小红')).toBeInTheDocument()
   })
+
+  it('TOC-UP-029 切换到缺少 profileId 时旧请求迟到不覆盖错误态', async () => {
+    let resolveOld: (value: unknown) => void = () => {}
+    let resolveWeekly: (value: unknown) => void = () => {}
+    mockGetTocAssessment.mockImplementationOnce(() => new Promise((resolve) => { resolveOld = resolve }))
+    mockGetTocAssessmentWeekly.mockImplementationOnce(() => new Promise((resolve) => { resolveWeekly = resolve }))
+    const { rerender } = render(<TocAssessmentPage />)
+    await waitFor(() => expect(mockGetTocAssessment).toHaveBeenCalledWith('p1'))
+    vi.mocked(useRouter).mockImplementation(() => ({ params: {} }))
+    rerender(<TocAssessmentPage />)
+    expect(await screen.findByText('缺少孩子档案信息')).toBeInTheDocument()
+    await act(async () => {
+      resolveOld(assessment)
+      resolveWeekly(weeklyReport)
+      await Promise.resolve()
+    })
+    expect(screen.getByText('缺少孩子档案信息')).toBeInTheDocument()
+    expect(screen.queryByText('小明')).not.toBeInTheDocument()
+  })
 })

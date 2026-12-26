@@ -44,8 +44,11 @@ export default function TocAssessmentPage() {
 
   const load = useCallback(async () => {
     if (!profileId) {
+      // TOC-UP-029：使在途旧请求失效，避免迟到响应覆盖缺少档案错误态
+      loadSeqRef.current += 1
       setData(null)
       setWeeklyReport(null)
+      setWeeklyUnavailable(false)
       setError('缺少孩子档案信息')
       setLoading(false)
       return

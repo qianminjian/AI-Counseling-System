@@ -25,18 +25,29 @@ export default function TocPrivacyPage() {
   const [sessionCleanupError, setSessionCleanupError] = useState('')
   const [redirectError, setRedirectError] = useState('')
   const deletingRef = useRef(false)
+  // TOC-UP-030：删除成功后使迟到/卸载后的清单响应失效，避免旧数据回填
+  const deletedRef = useRef(false)
+  const loadSeqRef = useRef(0)
 
   const load = useCallback(async () => {
+    const seq = ++loadSeqRef.current
     try {
-      setOverview(await getTocPrivacyOverview())
+      const data = await getTocPrivacyOverview()
+      if (seq === loadSeqRef.current && !deletedRef.current) setOverview(data)
     } catch (e) {
-      setError(e instanceof Error ? e.message : '数据加载失败')
+      if (seq === loadSeqRef.current && !deletedRef.current) {
+        setError(e instanceof Error ? e.message : '数据加载失败')
+      }
     }
   }, [])
 
   useEffect(() => {
     void load()
   }, [load])
+
+  useEffect(() => () => {
+    loadSeqRef.current += 1
+  }, [])
 
   const navigateToLogin = async () => {
     setRedirectError('')
@@ -74,6 +85,8 @@ export default function TocPrivacyPage() {
       return
     }
     setError('')
+    deletedRef.current = true
+    loadSeqRef.current += 1
     setOverview(null)
     // F-12：成功提示走 notice（正常文案样式），不再写 error
     setNotice(`数据已删除且不可恢复（${String(result?.accountStatus ?? '')}）`)

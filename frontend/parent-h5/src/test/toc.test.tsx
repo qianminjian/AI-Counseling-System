@@ -824,5 +824,23 @@ describe('toC 隐私控制页（TOC-007）', () => {
     expect(await screen.findByText(/数据已删除且不可恢复/)).toBeInTheDocument()
     expect(mockDeletePrivacy).toHaveBeenCalledTimes(1)
   })
+
+  it('TOC-UP-030 删除成功后迟到的数据清单响应不再回填', async () => {
+    let resolveOverview: (value: unknown) => void = () => {}
+    mockPrivacyOverview.mockImplementationOnce(() => new Promise((resolve) => { resolveOverview = resolve }))
+    render(<TocPrivacyPage />)
+    fireEvent.click(screen.getAllByText('删除全部数据')[1])
+    fireEvent.click(screen.getByText('确认删除'))
+    expect(await screen.findByText(/数据已删除且不可恢复/)).toBeInTheDocument()
+    await act(async () => {
+      resolveOverview({
+        familyAccountId: 'f1', phone: '138****8000', status: 'ACTIVE', profileCount: 2, deviceCount: 1,
+        dataRetentionNote: '删除后数据不可恢复（TOC-007）',
+      })
+      await Promise.resolve()
+    })
+    expect(screen.queryByText(/138\*\*\*\*8000/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/孩子档案：2 个/)).not.toBeInTheDocument()
+  })
 })
 })
