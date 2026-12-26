@@ -7,14 +7,19 @@
 ## 一、本轮结论摘要
 
 1. **产品功能主体已实现，但项目尚不具备直接商用上线条件**：剩余工作主要不是继续堆功能，而是 **外部合规/法务/凭据/硬件/生产环境重建与演练**，以及 **真实数据库/真实设备/生产冒烟等验收验证**。
-2. **本地可安全验证的代码基线整体健康**：隔离副本实跑后端 6 模块 **2633 测试 0 失败（2 skipped）**；四端前端合计 **1527 测试通过**（admin 64 / parent-h5 266 / student 976 / teacher 221）+ tsc/build/lint(src) 全通过；17 个 shell 测试套件全部通过；voice-service 56 passed/1 skipped；固件宿主单测 63 checks passed。
+2. **本地可安全验证的代码基线整体健康**：隔离副本实跑后端 6 模块 **2633 测试 0 失败（2 skipped）**；四端前端合计 **1530 测试通过**（admin 64 / parent-h5 269 / student 976 / teacher 221）+ tsc/build/lint(src) 全通过；17 个 shell 测试套件全部通过；voice-service 56 passed/1 skipped；固件宿主单测 63 checks passed（parent-h5 269 为 TOC-UP-018/019/020 完成后最终数；后端 2633 自 TOC-UP-015 后未变更）。
 3. **本机环境限制（不是代码失败，需在 CI/真实环境补验）**：Docker daemon 不可用→未跑 Docker Build Smoke / 真实 PostgreSQL 集成清理演练；tts-service 本地 venv 缺 `dashscope`/`edge-tts`→99 passed/9 failed（环境缺依赖，未联网安装）；真实浏览器/真机硬件 E2E 未执行。
-4. **本轮已在本地安全推进并提交 5 项工作**（全部未推送/未部署/未发布）：
+4. **本轮已在本地安全推进并提交 10 项工作**（全部未推送/未部署/未发布）：
    - **TOC-UP-015**（`105d9a09` + docs `496b635d`）：修复 toC 孩子档案编辑清空年龄/性别/兴趣不落库（前端显式 null + 后端显式 SET）。
    - **TOC-UP-016**（`a1bb686b` + docs `b8788017`）：修复 toC 档案页保存/删除并发重复提交、删除编辑中档案残留编辑态、列表迟到响应覆盖。
    - **TOC-UP-017**（`8c59d74f` + docs 本次）：修复 toC 设备页解绑并发重复提交与设备列表迟到响应覆盖。
    - **TEST-ISO-001**（`570818a9` + docs `750143e6`）：4 个 shell 单测固定 `/tmp` 写入改为 `mktemp` + trap，隔离边界问题闭环。
    - **COMP-AUDIT-001**（`b5cfcc45` + docs `8f2230d4`）：完成 design/07 §9 两项 Agent 核对（删除权定时清理任务核对、AI 生成内容标识多端现状核对），更正过时注释/审计文案；法务/负责人决策项已登记未擅自实施。
+   - **DOING-CLEANUP-001**（`4e20a6f6`）：核对 design/doing 3 专题；doing/102 技术范围完成并合并归档 `design/his/102...`，doing/100/101 硬件阻塞保留不动并报告。
+   - **TOC-UP-018**（`a1f28312` + docs 后续）：toC 隐私控制页删除在途同步锁/取消确认禁用防重复不可逆删除。
+   - **TOC-UP-019**（`69c1ebdc` + docs 后续）：toC 成长观察页加载请求序号防切换孩子/卸载后迟到响应覆盖。
+   - **TOC-UP-020**（`795008a2` + docs 后续）：设备绑定提交在途锁/按钮禁用与验证码生成取消保护/旧码重置。
+   - **TOC-COMM-001**（DOC-153）：`reports/toc-commercial-release-push-2026-12-26.md` 汇总 ToC 商用完成度与外部阻塞。
 5. **关键路径**：企业主体/法务审定（告知同意、隐私政策、AI 标识与 ToC 口径）→ 等保二级/算法备案/教育 App 备案（外部周期 1-3 月/30-60 工作日）→ 生产环境重建与密钥/凭据（含短信/企微/加密启用决策）→ 恢复演练与生产冒烟/E2E → 发布审批。硬件真机验证与上述部分工作可并行，但依赖板卡到位。
 
 ## 二、本轮隔离基线验证（真实执行证据）
@@ -23,7 +28,7 @@
 
 - 使用 `mktemp -d /private/tmp/mindsafe-commercial-XXXXXX` 原子新建唯一目录 `/private/tmp/mindsafe-commercial-dCAVLI`；复制前端四端源码（排除 `node_modules`/`dist`/`coverage`/`.swc`/`.env*`）、`cp -cR` 克隆四端 `node_modules`、后端源码（排除 `target`/`.env*`/`__pycache__`/`.pytest_cache`）、`~/.m2` 克隆至隔离目录、shell 测试所需 `tests/`/`scripts/`/`deploy/`/根脚本/`DEPLOY-GUIDE.md` 与 `firmware/`。
 - 核验隔离副本 116 个符号链接全部指向隔离目录内（外指 0）；所有命令重定向 `HOME`/`XDG_CACHE_HOME`/`XDG_CONFIG_HOME`/`XDG_DATA_HOME`/`TMPDIR`/`npm_config_cache`/`npm_config_userconfig`；前端 `npm_config_offline=true`、后端 `mvn -o -Dmaven.repo.local=<隔离>/home/.m2/repository`、JDK 21.0.11/Maven 3.9.15；Python 使用既有只读 `tmp/venv-voice/bin/python`（`PYTHONDONTWRITEBYTECODE=1`、`-p no:cacheprovider`）。
-- **未改动/未覆盖原工作区与预存产物**：测试/构建均在隔离副本执行；`/private/tmp/mindsafe_baseline_path.txt`（清理前复核：40 字节常规文件、nlink=1、非符号链接，创建/修改 2026-12-23 20:57:55）经负责人 2026-12-26 明确要求删除并确认 ABSENT；该文件在本轮此前命令执行前是否存在及历史影响仍无法证明，不确定性保留。前轮遗留目录 `/private/tmp/mindsafe-readiness-baseline.RP7l6h` 经负责人 2026-12-26 要求清理：清理前复核为真实目录（非符号链接）、realpath 一致、内容为副本/日志/缓存（1.4G）、99 个符号链接全部指向目录内（外指 0）；随后删除并确认该路径 ABSENT。本轮隔离目录 `/private/tmp/mindsafe-commercial-dCAVLI` 经负责人 2026-12-26 要求清理：清理前复核为真实目录（非符号链接）、realpath 一致、内容均为本轮创建的副本/日志/缓存（2.4G），130 个符号链接全部指向目录内（外指 0）；随后删除并确认该路径 ABSENT。
+- **未改动/未覆盖原工作区与预存产物**：测试/构建均在隔离副本执行；`/private/tmp/mindsafe_baseline_path.txt`（清理前复核：40 字节常规文件、nlink=1、非符号链接，创建/修改 2026-12-23 20:57:55）经负责人 2026-12-26 明确要求删除并确认 ABSENT；该文件在本轮此前命令执行前是否存在及历史影响仍无法证明，不确定性保留。前轮遗留目录 `/private/tmp/mindsafe-readiness-baseline.RP7l6h` 经负责人 2026-12-26 要求清理：清理前复核为真实目录（非符号链接）、realpath 一致、内容为副本/日志/缓存（1.4G）、99 个符号链接全部指向目录内（外指 0）；随后删除并确认该路径 ABSENT。本轮隔离目录 `/private/tmp/mindsafe-commercial-dCAVLI` 经负责人 2026-12-26 要求清理：清理前复核为真实目录（非符号链接）、realpath 一致、内容均为本轮创建的副本/日志/缓存（2.4G），130 个符号链接全部指向目录内（外指 0）；随后删除并确认该路径 ABSENT。后续 ToC 推进使用的隔离目录 `/private/tmp/mindsafe-toc-drive-fIaQgk`（mktemp 新建、77 符号链接外指 0、约 535M）同样复核后删除并确认 ABSENT。
 - 隔离限制：非 OS 级沙箱，不能绝对证明所有外部缓存路径零触碰；不将本地 mock/单测当作生产联调或上线验证。
 
 ### 2.2 本地实跑结果

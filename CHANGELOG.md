@@ -2,6 +2,9 @@
 
 ### 代码与测试
 
+- fix(parent): 2026-12-26 toC 设备绑定提交并发与验证码竞态修复（TOC-UP-020，DOC-152）：绑定提交增加在途锁与按钮禁用/清旧错误（toC 家庭与校园模式），验证码生成 effect 增加取消标记/清理并重置旧验证码输入；隔离 mktemp 副本完全 mock 红测 1 failed/10 passed → 最终 parent-h5 全量 28 文件 269 测试 + tsc + lint(src) + build 全绿；无后端/API/schema 变更；未推送/部署/发布
+- fix(parent): 2026-12-26 toC 成长观察页切换孩子请求竞态修复（TOC-UP-019，DOC-151）：加载请求序号保护数据/错误/加载态/周报降级标记，无 profileId 清旧数据并失效卸载后迟到响应；隔离 mktemp 副本完全 mock 红测 1 failed/5 passed → 最终 parent-h5 28 文件 269 测试 + tsc + lint(src) + build 全绿；无后端/API/schema 变更；未推送/部署/发布
+- fix(parent): 2026-12-26 toC 隐私控制页删除并发与取消防重入修复（TOC-UP-018，DOC-150）：删除在途同步锁防重复不可逆删除请求，删除中禁用取消/确认按钮；隔离 mktemp 副本完全 mock 红测 1 failed/55 passed → 定向 56，最终 parent-h5 28 文件 269 测试 + tsc + lint(src) + build 全绿；无后端/API/schema 变更；未推送/部署/发布
 - fix(parent): 2026-12-26 家长端 toC 设备页解绑并发与列表刷新竞态修复（TOC-UP-017，DOC-148）：解绑增加在途锁与「解绑中...」状态（防双击重复解绑）并清空旧错误，设备列表加载增加请求序号防迟到旧响应覆盖较新结果；隔离 mktemp 副本完全 mock 红测 2 failed/53 passed → 全量 28 文件 266 测试 + tsc + lint(src) + build 全绿；无后端/API/schema 变更；未推送/部署/发布
 - fix(retention): 2026-12-26 删除权定时清理任务核对与过时说明更正（COMP-AUDIT-001，DOC-146）：核对 `DataRetentionCleanupJob`（`@EnableScheduling`/每日03:00/普通180天/高风险365天/撤回学生声纹记忆情绪日记优先清理/三类系统级审计）与 V47 `audit_logs.tenant_id` 可空迁移；更正 Job 注释与 `ConsentWithdrawalService` 撤回审计文案（V47 已可落库、撤回优先清理已支持）；隔离副本后端全量 2633 测试通过；未擅自改清理口径/对外文案，真实 DB 调度落库与 AI 生成内容标识待负责人/法务决策（红线 #7）
 - test(scripts): 2026-12-26 消除 shell 单测固定 `/tmp` 路径写入（TEST-ISO-001，DOC-145）：`verify-metrics-sync-test.sh`、`verify-model-names-test.sh`、`verify-config-passthrough-test.sh`、`backup-common.sh` 改用 `mktemp` + trap 隔离日志/探针文件，移除固定 `/tmp/bc_probe.out` 写入与 `rm -f`；隔离副本原样运行 4/4 通过，固定 `/tmp` 路径运行前后均 ABSENT；无生产代码变更；未推送/部署/发布
@@ -28,6 +31,8 @@
 
 ### 文档
 
+- docs: 2026-12-26 toC 商用发布推进报告（TOC-COMM-001，DOC-153，`reports/toc-commercial-release-push-2026-12-26.md`）：TOC-UP-001~020 完成度、外部门禁与下一步；+ 同步 TASK-TRACKER、BEACON、design/12、design/05、design/08、发布就绪报告、商用准备报告与 CHANGELOG
+- docs: 2026-12-26 toC 隐私删除并发/成长观察切换竞态/设备绑定并发修复报告（TOC-UP-018/019/020，DOC-150/151/152，`reports/toc-privacy-delete-concurrency-2026-12-26.md`、`reports/toc-assessment-route-race-2026-12-26.md`、`reports/toc-device-bind-concurrency-2026-12-26.md`）+ 同步 TASK-TRACKER、BEACON、design/12、design/05、design/08 与 CHANGELOG
 - docs: 2026-12-26 design/doing 专题核对与 doing/102 合并归档报告（DOING-CLEANUP-001，DOC-149，`reports/doing-cleanup-2026-12-26.md`）：doing/102 toC 儿童陪伴聊天助手技术范围完成 → 最终态并入主文档 01/02/03/05/06/07/08/09/10/12/13/15 并归档 `design/his/102_toC儿童陪伴聊天助手_升级方案与SPEC.md`，同步 DESIGN-OVERVIEW/STRUCTURE/TASK-TRACKER/BEACON/README/DEPLOY-GUIDE/DOC 引用；doing/100、doing/101 因 ESP32-S3 真机硬件与审批缺失保留不动并记录阻塞（无源码/API/schema 变更；未推送/部署/发布）
 - docs: 2026-12-26 家长端 toC 设备页解绑并发/列表竞态修复报告（TOC-UP-017，DOC-148，`reports/toc-device-unbind-concurrency-2026-12-26.md`）+ 同步 TASK-TRACKER、BEACON、design/12、design/05、发布就绪报告、商用准备报告与 CHANGELOG
 - docs: 2026-12-26 全项目商用准备评估、基线与推进计划（COMM-READY-001，DOC-147，`reports/commercial-readiness-2026-12-26.md`）+ 同步 TASK-TRACKER、BEACON、design/05 与 CHANGELOG：隔离副本基线（后端 2633 tests / 四端 1525 tests / 17 shell 套件 / voice 56 passed+1 skipped / 固件 63 checks；tts 缺 dashscope 9 failed、Docker daemon 不可用）；分域完成/阻塞/待验证、优先级/依赖/关键路径/验收标准/人日估算；外部阻塞与不确定性全量登记
