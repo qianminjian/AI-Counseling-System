@@ -100,11 +100,11 @@ public class ConsentWithdrawalService {
                         .eq(ConsentRecord::getTenantId, tenantId)
                         .eq(ConsentRecord::getConsentType, GuardianConsentService.CONSENT_TYPE));
 
-        // 4. 审计日志（doing/92 R-009：撤回删除范围清单——声纹/记忆/日记/对话随保留期
-        // 由 DataRetentionCleanupJob 处理（AUTH-031），撤回学生优先清理登记为后续项）
+        // 4. 审计日志（doing/92 R-009：撤回删除范围清单——声纹/记忆/日记由 DataRetentionCleanupJob
+        // 每日撤回学生优先清理（withdrawn + student 双条件），对话会话/摘要随保留期清理（AUTH-031））
         auditLogService.log(tenantId, studentUserId, "CONSENT_WITHDRAW", "user", studentUserId,
                 "家长撤回同意：冻结账号 + 删除画像 " + deletedProfiles + " 条"
-                        + "（声纹/长期记忆/日记/对话按保留期清理，撤回学生优先清理待 DataRetentionCleanupJob 支持）");
+                        + "（声纹/长期记忆/日记由 DataRetentionCleanupJob 撤回优先清理，对话会话/摘要随保留期清理）");
 
         log.info("同意撤回完成: studentUserId={}, deletedProfiles={}", studentUserId, deletedProfiles);
     }

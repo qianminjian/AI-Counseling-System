@@ -162,8 +162,8 @@ public class DataRetentionCleanupJob {
      * 声纹特征/长期记忆/情绪日记（撤回即删口径）；返回处理的学生数。
      * 系统作用域批量删除（跨租户合法，仅限 withdrawn 学生 id 集合）。
      * <p>
-     * 已知限制（审查登记）：系统级审计（tenantId=null）受 audit_logs.tenant_id NOT NULL
-     * 约束无法落库（与既有 DATA_RETENTION_CLEANUP 同病），审计意图保留待基建修复。
+     * 系统级审计（tenantId=null）在 V47 放开 audit_logs.tenant_id NOT NULL 后可正常落库
+     * （V47__audit_logs_tenant_nullable.sql），主任务/异常/撤回清理三条审计路径均调用 AuditLogService。
      */
     private int cleanupWithdrawnStudentData() {
         List<User> withdrawn = userMapper.selectList(
