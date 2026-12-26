@@ -360,6 +360,42 @@ describe('toC 家庭设备页（TOC-003）', () => {
     await waitFor(() => expect(mockUnbind).toHaveBeenCalledWith('K7M2P9XW4AQ'))
   })
 
+  it('解绑设备在途重复点击只发起一次请求（TOC-UP-017）', async () => {
+    let resolveUnbind: () => void = () => {}
+    mockUnbind.mockImplementationOnce(() => new Promise<void>((resolve) => { resolveUnbind = resolve }))
+    render(<TocDevicesPage />)
+    await screen.findByText('K7M2P9XW4AQ')
+    const unbindBtn = screen.getByText('解绑')
+    fireEvent.click(unbindBtn)
+    fireEvent.click(unbindBtn)
+    expect(mockUnbind).toHaveBeenCalledTimes(1)
+    await act(async () => {
+      resolveUnbind()
+      await Promise.resolve()
+    })
+    await waitFor(() => expect(mockUnbind).toHaveBeenCalledTimes(1))
+  })
+
+  it('设备列表刷新：迟到旧响应不覆盖较新结果（TOC-UP-017）', async () => {
+    let resolveSecond: (value: unknown) => void = () => {}
+    const device = { deviceCode: 'K7M2P9XW4AQ', deviceType: 'desk_toy', firmwareVersion: 'v0.1.0', status: 'ONLINE_BOUND', online: true }
+    mockListDevices
+      .mockImplementationOnce(() => Promise.resolve([device]))
+      .mockImplementationOnce(() => new Promise((resolve) => { resolveSecond = resolve }))
+      .mockImplementationOnce(() => Promise.resolve([]))
+    render(<TocDevicesPage />)
+    await screen.findByText('K7M2P9XW4AQ')
+    fireEvent.click(screen.getByText('解绑'))
+    await waitFor(() => expect(mockListDevices).toHaveBeenCalledTimes(2))
+    fireEvent.click(screen.getByText('解绑'))
+    await waitFor(() => expect(screen.getByText('还没有绑定设备')).toBeInTheDocument())
+    await act(async () => {
+      resolveSecond([device])
+      await Promise.resolve()
+    })
+    expect(screen.queryByText('K7M2P9XW4AQ')).not.toBeInTheDocument()
+  })
+
   it('绑定新设备：输入合法 11 位设备码后跳转绑定页', async () => {
     render(<TocDevicesPage />)
     await screen.findByText('K7M2P9XW4AQ')

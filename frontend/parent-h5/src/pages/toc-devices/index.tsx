@@ -43,16 +43,21 @@ export default function TocDevicesPage() {
   const [prefLoadState, setPrefLoadState] = useState<PrefLoadState>('loading')
   const prefRequestSeq = useRef(0)
   const pendingSavesRef = useRef<Map<string, Promise<void>>>(new Map())
+  const [unbindingCode, setUnbindingCode] = useState('')
+  const unbindingCodesRef = useRef<Set<string>>(new Set())
+  const loadSeqRef = useRef(0)
   // 绑定新设备入口（手动输入 11 位设备码）
   const [showBindEntry, setShowBindEntry] = useState(false)
   const [deviceCodeInput, setDeviceCodeInput] = useState('')
   const [bindEntryError, setBindEntryError] = useState('')
 
   const load = useCallback(async () => {
+    const seq = ++loadSeqRef.current
     try {
-      setDevices(await listTocDevices())
+      const list = await listTocDevices()
+      if (seq === loadSeqRef.current) setDevices(list)
     } catch (e) {
-      setError(e instanceof Error ? e.message : '设备列表加载失败')
+      if (seq === loadSeqRef.current) setError(e instanceof Error ? e.message : '设备列表加载失败')
     }
   }, [])
 
@@ -61,11 +66,18 @@ export default function TocDevicesPage() {
   }, [load])
 
   const handleUnbind = async (deviceCode: string) => {
+    if (unbindingCodesRef.current.has(deviceCode)) return
+    unbindingCodesRef.current.add(deviceCode)
+    setUnbindingCode(deviceCode)
+    setError('')
     try {
       await tocUnbindDevice(deviceCode)
       void load()
     } catch (e) {
       setError(e instanceof Error ? e.message : '解绑失败')
+    } finally {
+      unbindingCodesRef.current.delete(deviceCode)
+      setUnbindingCode((current) => (current === deviceCode ? '' : current))
     }
   }
 
@@ -209,7 +221,7 @@ export default function TocDevicesPage() {
                 </View>
                 <View className='toc-devices__item-actions'>
                   <Text className='toc-devices__item-btn' onClick={() => togglePref(d.deviceCode)}>偏好</Text>
-                  <Text className='toc-devices__item-btn toc-devices__item-btn--danger' onClick={() => void handleUnbind(d.deviceCode)}>解绑</Text>
+                  <Text className='toc-devices__item-btn toc-devices__item-btn--danger' onClick={() => { if (unbindingCode !== d.deviceCode) void handleUnbind(d.deviceCode) }}>{unbindingCode === d.deviceCode ? '解绑中...' : '解绑'}</Text>
                 </View>
               </View>
               {prefOpen === d.deviceCode ? (
