@@ -767,5 +767,25 @@ describe('toC 隐私控制页（TOC-007）', () => {
     render(<TocPrivacyPage />)
     expect(await screen.findByText('加载失败')).toBeInTheDocument()
   })
+
+  it('删除在途：重复点击确认只发起一次请求，删除中不可取消（TOC-UP-018）', async () => {
+    let resolveDelete: (value: unknown) => void = () => {}
+    mockDeletePrivacy.mockImplementationOnce(() => new Promise((resolve) => { resolveDelete = resolve }))
+    render(<TocPrivacyPage />)
+    await screen.findByText(/孩子档案：2 个/)
+    fireEvent.click(screen.getAllByText('删除全部数据')[1])
+    const confirmBtn = screen.getByText('确认删除')
+    fireEvent.click(confirmBtn)
+    fireEvent.click(confirmBtn)
+    expect(mockDeletePrivacy).toHaveBeenCalledTimes(1)
+    fireEvent.click(screen.getByText('取消'))
+    expect(screen.getByText('确认删除？此操作不可恢复')).toBeInTheDocument()
+    await act(async () => {
+      resolveDelete({ unboundDevices: 1, deletedProfiles: 2, accountStatus: 'DISABLED' })
+      await Promise.resolve()
+    })
+    expect(await screen.findByText(/数据已删除且不可恢复/)).toBeInTheDocument()
+    expect(mockDeletePrivacy).toHaveBeenCalledTimes(1)
+  })
 })
 })

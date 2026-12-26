@@ -3,7 +3,7 @@
  * 路由：/toc/privacy
  * 数据清单查看 + 删除全部家庭数据（不可逆，二次确认）。
  */
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { View, Text, Button } from '@tarojs/components'
 import Taro from '@tarojs/taro'
 import {
@@ -24,6 +24,7 @@ export default function TocPrivacyPage() {
   const [deleted, setDeleted] = useState(false)
   const [sessionCleanupError, setSessionCleanupError] = useState('')
   const [redirectError, setRedirectError] = useState('')
+  const deletingRef = useRef(false)
 
   const load = useCallback(async () => {
     try {
@@ -60,6 +61,8 @@ export default function TocPrivacyPage() {
   }
 
   const handleDelete = async () => {
+    if (deletingRef.current) return
+    deletingRef.current = true
     setDeleting(true)
     let result: Record<string, unknown> | null = null
     try {
@@ -67,6 +70,7 @@ export default function TocPrivacyPage() {
     } catch (e) {
       setError(e instanceof Error ? e.message : '删除失败')
       setDeleting(false)
+      deletingRef.current = false
       return
     }
     setError('')
@@ -76,6 +80,7 @@ export default function TocPrivacyPage() {
     setConfirmOpen(false)
     setDeleted(true)
     setDeleting(false)
+    deletingRef.current = false
     // 删除已成功：本地清理/跳转失败不得反向误报为删除失败或诱导重复删除
     if (tryClearSession()) {
       await navigateToLogin()
@@ -133,8 +138,8 @@ export default function TocPrivacyPage() {
             <View className='toc-privacy__confirm'>
               <Text className='toc-privacy__confirm-hint'>确认删除？此操作不可恢复</Text>
               <View className='toc-privacy__confirm-actions'>
-                <Button size='mini' onClick={() => setConfirmOpen(false)}>取消</Button>
-                <Button size='mini' type='warn' loading={deleting} onClick={() => void handleDelete()}>
+                <Button size='mini' disabled={deleting} onClick={() => { if (!deleting) setConfirmOpen(false) }}>取消</Button>
+                <Button size='mini' type='warn' loading={deleting} disabled={deleting} onClick={() => void handleDelete()}>
                   确认删除
                 </Button>
               </View>
