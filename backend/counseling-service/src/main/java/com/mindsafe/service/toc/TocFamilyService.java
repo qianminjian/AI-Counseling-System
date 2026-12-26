@@ -90,7 +90,9 @@ public class TocFamilyService {
             profile.setInterests(validateInterests(stringValue(body.get("interests"))));
         }
         profile.setUpdatedAt(Instant.now());
-        profileMapper.updateById(profile);
+        // TOC-UP-015：显式 SET 允许清空可选字段（updateById 默认 NOT_NULL 会跳过 null）
+        profileMapper.updateProfileFields(profile.getProfileId(), familyAccountId, profile.getNickname(),
+                profile.getAge(), profile.getGender(), profile.getInterests(), profile.getUpdatedAt());
         identityService.ensureForProfile(profile);
         return profile;
     }

@@ -58,11 +58,13 @@ export default function TocProfilesPage() {
       return
     }
     try {
+      // TOC-UP-015：清空可选字段需显式传 null（undefined 会被 JSON 序列化丢弃，后端无法区分未传与清空）
+      const trimmedAge = age.trim()
       const body = {
         nickname: nickname.trim(),
-        age: age ? Number(age) : undefined,
-        gender: gender || undefined,
-        interests: interests.trim() || undefined,
+        age: trimmedAge ? Number(trimmedAge) : null,
+        gender: gender || null,
+        interests: interests.trim() || null,
       }
       if (editingId) {
         await updateTocProfile(editingId, body)

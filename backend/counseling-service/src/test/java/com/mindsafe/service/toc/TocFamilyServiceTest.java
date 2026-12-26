@@ -8,6 +8,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
+import java.time.Instant;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -15,7 +17,10 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -126,6 +131,49 @@ class TocFamilyServiceTest {
                 .isInstanceOf(BizException.class)
                 .extracting(e -> ((BizException) e).getErrorCode())
                 .isEqualTo(ErrorCode.FORBIDDEN);
+    }
+
+    @Test
+    @DisplayName("TOC-UP-015 update：显式清空年龄/性别/兴趣 → 持久化 null（不走上限跳过 null 的 updateById）")
+    void updateClearsOptionalFields() {
+        TocChildProfile p = ownedProfile();
+        p.setAge(8);
+        p.setGender("MALE");
+        p.setInterests("恐龙");
+        when(profileMapper.selectById(p.getProfileId())).thenReturn(p);
+
+        Map<String, Object> body = new HashMap<>();
+        body.put("nickname", "小明");
+        body.put("age", null);
+        body.put("gender", "");
+        body.put("interests", "");
+        TocChildProfile updated = service.updateProfile(accountId, p.getProfileId(), body);
+
+        assertThat(updated.getAge()).isNull();
+        assertThat(updated.getGender()).isNull();
+        assertThat(updated.getInterests()).isNull();
+        verify(profileMapper).updateProfileFields(eq(p.getProfileId()), eq(accountId), eq("小明"),
+                isNull(), isNull(), isNull(), any(Instant.class));
+        verify(profileMapper, never()).updateById(any(TocChildProfile.class));
+    }
+
+    @Test
+    @DisplayName("update：仅提交年龄时保留未提交的昵称/性别/兴趣")
+    void updatePartialKeepsOtherFields() {
+        TocChildProfile p = ownedProfile();
+        p.setAge(8);
+        p.setGender("FEMALE");
+        p.setInterests("画画");
+        when(profileMapper.selectById(p.getProfileId())).thenReturn(p);
+
+        TocChildProfile updated = service.updateProfile(accountId, p.getProfileId(), Map.of("age", 9));
+
+        assertThat(updated.getNickname()).isEqualTo("小明");
+        assertThat(updated.getAge()).isEqualTo(9);
+        assertThat(updated.getGender()).isEqualTo("FEMALE");
+        assertThat(updated.getInterests()).isEqualTo("画画");
+        verify(profileMapper).updateProfileFields(eq(p.getProfileId()), eq(accountId), eq("小明"),
+                eq(9), eq("FEMALE"), eq("画画"), any(Instant.class));
     }
 
     @Test

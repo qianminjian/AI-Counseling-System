@@ -71,15 +71,23 @@ export interface TocChildProfile {
   createdAt?: string
 }
 
+/** 创建/更新档案请求体：可选字段显式 null 表示清空（TOC-UP-015） */
+export interface TocProfileUpsertBody {
+  nickname: string
+  age?: number | null
+  gender?: string | null
+  interests?: string | null
+}
+
 export function listTocProfiles() {
   return tocRequest<TocChildProfile[]>(apiPath('tocProfiles'), { method: 'GET' })
 }
 
-export function createTocProfile(body: Partial<TocChildProfile>) {
+export function createTocProfile(body: TocProfileUpsertBody) {
   return tocRequest<TocChildProfile>(apiPath('createTocProfile'), { method: 'POST', data: body })
 }
 
-export function updateTocProfile(profileId: string, body: Partial<TocChildProfile>) {
+export function updateTocProfile(profileId: string, body: TocProfileUpsertBody) {
   return tocRequest<TocChildProfile>(apiPath('updateTocProfile', { profileId }), { method: 'PUT', data: body })
 }
 

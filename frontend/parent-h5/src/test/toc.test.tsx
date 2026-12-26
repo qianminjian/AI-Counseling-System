@@ -217,6 +217,21 @@ describe('toC 家庭档案页（TOC-002）', () => {
     await waitFor(() => expect(mockUpdate).toHaveBeenCalledWith('p1', expect.objectContaining({ nickname: '小明明' })))
   })
 
+  it('编辑档案：清空年龄/兴趣/性别时显式提交 null（TOC-UP-015）', async () => {
+    render(<TocProfilesPage />)
+    await screen.findByText('小明')
+    fireEvent.click(screen.getByText('编辑'))
+    fireEvent.input(screen.getAllByPlaceholderText('年龄')[0], { target: { value: '' } })
+    fireEvent.input(screen.getAllByPlaceholderText(/兴趣/)[0], { target: { value: '' } })
+    fireEvent.click(screen.getByText('保存修改'))
+    await waitFor(() => expect(mockUpdate).toHaveBeenCalledWith('p1', {
+      nickname: '小明',
+      age: null,
+      gender: null,
+      interests: null,
+    }))
+  })
+
   it('创建档案失败：显示错误消息', async () => {
     mockCreate.mockRejectedValueOnce(new Error('创建失败'))
     render(<TocProfilesPage />)
