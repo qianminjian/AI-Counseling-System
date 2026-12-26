@@ -4,7 +4,7 @@
  * 回连轮询自动推进、绑定表单（验证码格式/提交）、完成态。
  * 模式：Taro mock + services mock + userEvent（ReportPage.test.tsx 同构）。
  */
-import { render, screen, waitFor, fireEvent } from '@testing-library/react'
+import { render, screen, waitFor, fireEvent, act } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import DeviceConfigPage from '../pages/device/index'
@@ -179,6 +179,24 @@ describe('扫码入口页（CFG-002/003/004）', () => {
     const bindInputs = screen.getAllByPlaceholderText(/归属 ID/)
     fireEvent.input(bindInputs[0], { target: { value: 'class-1' } })
     await userEvent.click(screen.getByText('确认绑定'))
+    expect(await screen.findByText('设备绑定成功！')).toBeTruthy()
+  })
+
+  it('toC 绑定提交在途重复点击只发起一次请求（TOC-UP-020）', async () => {
+    sessionStorage.setItem('toc_token', 'toc-jwt')
+    mockedGetDeviceInfo.mockResolvedValue(unboundInfo)
+    let resolveBind: (value: unknown) => void = () => {}
+    mockedTocBindDevice.mockImplementationOnce(() => new Promise((resolve) => { resolveBind = resolve }))
+    render(<DeviceConfigPage />)
+    expect(await screen.findByText(/本次验证码：654321/)).toBeTruthy()
+    const bindBtn = screen.getByText('确认绑定')
+    await userEvent.click(bindBtn)
+    await userEvent.click(bindBtn)
+    expect(mockedTocBindDevice).toHaveBeenCalledTimes(1)
+    await act(async () => {
+      resolveBind({ deviceCode: DEVICE_CODE, status: 'ONLINE_BOUND', boundAt: new Date().toISOString() })
+      await Promise.resolve()
+    })
     expect(await screen.findByText('设备绑定成功！')).toBeTruthy()
   })
 })

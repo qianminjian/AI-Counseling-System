@@ -55,6 +55,8 @@ export default function DeviceConfigPage() {
   const [bindTargetId, setBindTargetId] = useState('')
   const [code, setCode] = useState('')
   const [bindError, setBindError] = useState('')
+  const [binding, setBinding] = useState(false)
+  const bindingRef = useRef(false)
   // CFG-010 联动（doing/85 TOC-003）：检测 toC 家庭登录态 → 家庭绑定模式（FAMILY）
   const isTocMode = typeof sessionStorage !== 'undefined' && !!sessionStorage.getItem('toc_token')
   const [bindCodeExpires, setBindCodeExpires] = useState('')
@@ -129,32 +131,45 @@ export default function DeviceConfigPage() {
    *  toC 家庭模式必须走家庭身份接口 /toc/devices/{code}/bind-code（原误用校园家长 parentRequest 会 401） */
   useEffect(() => {
     if (phase === 'steps' && step === 2) {
+      let cancelled = false
       setBindError('')
       setBindCode('')
+      setCode('')
       const request = isTocMode ? createTocBindCode(deviceCode) : createBindCode(deviceCode)
       request
         .then((result) => {
+          if (cancelled) return
           setBindCodeExpires(result.expiresAt)
           setBindCode(result.code)
           setCode(result.code)
         })
-        .catch(() => setBindError('验证码生成失败，请稍后重试'))
+        .catch(() => {
+          if (!cancelled) setBindError('验证码生成失败，请稍后重试')
+        })
+      return () => { cancelled = true }
     }
   }, [phase, step, deviceCode, isTocMode])
 
   /** 绑定提交（AC-84-10/11/12） */
   const handleBind = useCallback(async () => {
+    if (bindingRef.current) return
+    setBindError('')
     if (isTocMode) {
       // 家庭绑定（CFG-010）：绑定到当前 toC 家庭账号，无需归属输入
       if (!/^\d{6}$/.test(code)) {
         setBindError('请输入 6 位验证码')
         return
       }
+      bindingRef.current = true
+      setBinding(true)
       try {
         await tocBindDevice(deviceCode, { code })
         setStep(3)
       } catch (e) {
         setBindError(e instanceof Error ? e.message : '绑定失败，请重试')
+      } finally {
+        bindingRef.current = false
+        setBinding(false)
       }
       return
     }
@@ -163,11 +178,16 @@ export default function DeviceConfigPage() {
       setBindError(validationError)
       return
     }
+    bindingRef.current = true
+    setBinding(true)
     try {
       await bindDevice(deviceCode, { bindType, bindTargetId: bindTargetId.trim(), code })
       setStep(3)
     } catch (e) {
       setBindError(e instanceof Error ? e.message : '绑定失败，请重试')
+    } finally {
+      bindingRef.current = false
+      setBinding(false)
     }
   }, [deviceCode, bindType, bindTargetId, code, isTocMode])
 
@@ -300,7 +320,7 @@ export default function DeviceConfigPage() {
             />
           </View>
           {bindError && <Text className='device-error'>{bindError}</Text>}
-          <Button className='device-btn' onClick={handleBind}>
+          <Button className='device-btn' loading={binding} disabled={binding} onClick={handleBind}>
             确认绑定
           </Button>
           {bindCodeExpires && (
