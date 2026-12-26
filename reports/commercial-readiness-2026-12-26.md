@@ -23,7 +23,7 @@
 
 - 使用 `mktemp -d /private/tmp/mindsafe-commercial-XXXXXX` 原子新建唯一目录 `/private/tmp/mindsafe-commercial-dCAVLI`；复制前端四端源码（排除 `node_modules`/`dist`/`coverage`/`.swc`/`.env*`）、`cp -cR` 克隆四端 `node_modules`、后端源码（排除 `target`/`.env*`/`__pycache__`/`.pytest_cache`）、`~/.m2` 克隆至隔离目录、shell 测试所需 `tests/`/`scripts/`/`deploy/`/根脚本/`DEPLOY-GUIDE.md` 与 `firmware/`。
 - 核验隔离副本 116 个符号链接全部指向隔离目录内（外指 0）；所有命令重定向 `HOME`/`XDG_CACHE_HOME`/`XDG_CONFIG_HOME`/`XDG_DATA_HOME`/`TMPDIR`/`npm_config_cache`/`npm_config_userconfig`；前端 `npm_config_offline=true`、后端 `mvn -o -Dmaven.repo.local=<隔离>/home/.m2/repository`、JDK 21.0.11/Maven 3.9.15；Python 使用既有只读 `tmp/venv-voice/bin/python`（`PYTHONDONTWRITEBYTECODE=1`、`-p no:cacheprovider`）。
-- **未改动/未覆盖原工作区与预存产物**：测试/构建均在隔离副本执行；`/private/tmp/mindsafe_baseline_path.txt`（40 字节常规文件，2026-12-23 20:57:55 创建/修改，非符号链接）与前轮遗留目录 `/private/tmp/mindsafe-readiness-baseline.RP7l6h` 只读核查后均保留未动，历史不确定性与未清理内容不宣称已消除。本轮隔离目录 `/private/tmp/mindsafe-commercial-dCAVLI` 仍保留（本轮 mktemp 新建，便于复核），未删除；未声明清理。
+- **未改动/未覆盖原工作区与预存产物**：测试/构建均在隔离副本执行；`/private/tmp/mindsafe_baseline_path.txt`（40 字节常规文件，2026-12-23 20:57:55 创建/修改，非符号链接）与前轮遗留目录 `/private/tmp/mindsafe-readiness-baseline.RP7l6h` 只读核查后均保留未动，历史不确定性与未清理内容不宣称已消除。本轮隔离目录 `/private/tmp/mindsafe-commercial-dCAVLI` 经负责人 2026-12-26 要求清理：清理前复核为真实目录（非符号链接）、realpath 一致、内容均为本轮创建的副本/日志/缓存（2.4G），130 个符号链接全部指向目录内（外指 0）；随后删除并确认该路径 ABSENT，未触碰其余两个遗留路径。
 - 隔离限制：非 OS 级沙箱，不能绝对证明所有外部缓存路径零触碰；不将本地 mock/单测当作生产联调或上线验证。
 
 ### 2.2 本地实跑结果
