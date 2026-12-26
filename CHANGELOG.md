@@ -2,6 +2,7 @@
 
 ### 代码与测试
 
+- fix(parent): 2026-12-26 档案页昵称/兴趣长度前端校验与解绑后偏好面板清理（TOC-UP-023/024，DOC-156/157）：`validateTocNickname` 增加 >50 拒绝、新增 `validateTocInterests`（空允许、>500 拒绝对齐后端），保存前校验不提交超长输入；`toc-devices` 解绑当前展开偏好面板设备成功后关闭面板、清空提示、复位加载/保存状态并递增请求序号失效迟到偏好响应；隔离 mktemp 副本完全 mock 红测 6 failed/69 passed → 定向 75 + parent-h5 全量 28 文件 280 测试 + tsc + lint(src) + build 全绿；无后端/API/schema 变更；未推送/部署/发布
 - fix(parent): 2026-12-26 toC 档案页年龄前端校验（TOC-UP-022，DOC-155）：新增 `validateTocAge`（空值允许；非整数/小数/负数「年龄格式不正确」；越界「年龄需在 1-18 之间」），保存前校验避免 `Number("abc")`→NaN 序列化 null 静默清空年龄；隔离 mktemp 副本完全 mock 红测 5 failed/64 passed → 定向 69 + parent-h5 全量 28 文件 274 测试 + tsc + lint(src) + build 全绿；无后端/API/schema 变更；未推送/部署/发布
 - fix(toc): 2026-12-26 后端 toC 设备偏好清空可选字段不持久化修复（TOC-UP-021，DOC-154）：`DevicePreferenceMapper` 新增 `updatePreferenceFields` 显式 SET 允许 volume/voicePersona/dialoguePref 置 null（WHERE 带 pref_id+family_account_id+device_code），`DevicePreferenceService.setPreferences` 更新分支改调之；隔离 mktemp 副本红测 service 2 failures → 后端全量 2634 测试（0 failures/2 skipped）BUILD SUCCESS；无 schema/API 路径变更；未推送/部署/发布
 - fix(parent): 2026-12-26 toC 设备绑定提交并发与验证码竞态修复（TOC-UP-020，DOC-152）：绑定提交增加在途锁与按钮禁用/清旧错误（toC 家庭与校园模式），验证码生成 effect 增加取消标记/清理并重置旧验证码输入；隔离 mktemp 副本完全 mock 红测 1 failed/10 passed → 最终 parent-h5 全量 28 文件 269 测试 + tsc + lint(src) + build 全绿；无后端/API/schema 变更；未推送/部署/发布
@@ -33,6 +34,7 @@
 
 ### 文档
 
+- docs: 2026-12-26 ToC 本地商用准备补齐报告（TOC-UP-023/024，DOC-156/157，`reports/toc-profile-field-limits-2026-12-26.md`、`reports/toc-unbind-pref-panel-reset-2026-12-26.md`）+ 同步 TASK-TRACKER、BEACON、design/12、design/05、发布就绪报告、商用准备报告与 CHANGELOG
 - docs: 2026-12-26 ToC 本地商用准备补齐报告（TOC-UP-021/022，DOC-154/155，`reports/toc-preference-clear-fields-2026-12-26.md`、`reports/toc-profile-age-validation-2026-12-26.md`）+ 同步 TASK-TRACKER、BEACON、design/12、design/05、发布就绪报告、商用准备报告与 CHANGELOG
 - docs: 2026-12-26 toC 商用发布推进报告（TOC-COMM-001，DOC-153，`reports/toc-commercial-release-push-2026-12-26.md`）：TOC-UP-001~020 完成度、外部门禁与下一步；+ 同步 TASK-TRACKER、BEACON、design/12、design/05、design/08、发布就绪报告、商用准备报告与 CHANGELOG
 - docs: 2026-12-26 toC 隐私删除并发/成长观察切换竞态/设备绑定并发修复报告（TOC-UP-018/019/020，DOC-150/151/152，`reports/toc-privacy-delete-concurrency-2026-12-26.md`、`reports/toc-assessment-route-race-2026-12-26.md`、`reports/toc-device-bind-concurrency-2026-12-26.md`）+ 同步 TASK-TRACKER、BEACON、design/12、design/05、design/08 与 CHANGELOG
