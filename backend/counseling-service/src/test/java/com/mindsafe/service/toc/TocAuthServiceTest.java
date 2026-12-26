@@ -13,6 +13,8 @@ import com.mindsafe.service.sms.SmsService;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.ValueOperations;
 
+import java.time.Duration;
+
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -45,6 +47,8 @@ class TocAuthServiceTest {
         redisTemplate = mock(StringRedisTemplate.class);
         valueOps = mock(ValueOperations.class);
         when(redisTemplate.opsForValue()).thenReturn(valueOps);
+        // 默认模拟冷却键可成功抢占；冷却/并发用例单独覆盖为 false
+        when(valueOps.setIfAbsent(anyString(), anyString(), any(Duration.class))).thenReturn(true);
         encService = mock(FieldEncryptionService.class);
         when(encService.encrypt(anyString())).thenAnswer(i -> i.getArgument(0)); // 透传（测试环境 encryption disabled）
         when(encService.decrypt(anyString())).thenAnswer(i -> i.getArgument(0));
@@ -103,15 +107,16 @@ class TocAuthServiceTest {
     }
 
     @Test
-    @DisplayName("sendCode：短信发送失败 → 报错且不占冷却键/验证码")
+    @DisplayName("sendCode：短信发送失败 → 报错且释放冷却键/不写验证码")
     void sendCodeSmsFailure() {
+        when(valueOps.setIfAbsent(eq("toccode:13800138000:cd"), anyString(), any(Duration.class))).thenReturn(true);
         when(smsService.sendVerificationCode(anyString(), anyString(), anyString())).thenReturn(false);
 
         assertThatThrownBy(() -> service.sendCode("13800138000"))
                 .isInstanceOf(BizException.class)
                 .hasMessageContaining("短信发送失败");
         verify(valueOps, never()).set(eq("toccode:13800138000"), anyString(), any());
-        verify(valueOps, never()).set(eq("toccode:13800138000:cd"), anyString(), any());
+        verify(redisTemplate).delete("toccode:13800138000:cd");
     }
 
     @Test
@@ -125,10 +130,21 @@ class TocAuthServiceTest {
     @Test
     @DisplayName("sendCode：60 秒冷却内拒绝重发")
     void sendCodeCooldown() {
-        when(valueOps.get("toccode:13800138000:cd")).thenReturn("1720000000000");
+        when(valueOps.setIfAbsent(eq("toccode:13800138000:cd"), anyString(), any(Duration.class))).thenReturn(false);
         assertThatThrownBy(() -> service.sendCode("13800138000"))
                 .isInstanceOf(BizException.class)
                 .hasMessageContaining("60 秒");
+    }
+
+    @Test
+    @DisplayName("TOC-UP-028 sendCode：并发重发由原子冷却键拦截（不重复发送短信）")
+    void sendCodeConcurrentDuplicateRejected() {
+        when(valueOps.setIfAbsent(eq("toccode:13800138000:cd"), anyString(), any(Duration.class))).thenReturn(false);
+
+        assertThatThrownBy(() -> service.sendCode("13800138000"))
+                .isInstanceOf(BizException.class)
+                .hasMessageContaining("60 秒");
+        verify(smsService, never()).sendVerificationCode(anyString(), anyString(), anyString());
     }
 
     @Test

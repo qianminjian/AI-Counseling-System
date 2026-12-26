@@ -9,6 +9,8 @@ import com.mindsafe.domain.mapper.TocFamilyAccountMapper;
 import com.mindsafe.service.auth.LoginRateLimiter;
 import com.mindsafe.service.security.FieldEncryptionService;
 import com.mindsafe.service.sms.SmsService;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.context.EnvironmentAware;
 import org.springframework.core.env.Environment;
 import org.springframework.dao.DuplicateKeyException;
@@ -32,6 +34,8 @@ import java.util.concurrent.TimeUnit;
  */
 @Service
 public class TocAuthService implements EnvironmentAware, LoginRateLimiter {
+
+    private static final Logger log = LoggerFactory.getLogger(TocAuthService.class);
 
     /** 验证码 Redis key 前缀 */
     private static final String CODE_KEY_PREFIX = "toccode:";
@@ -80,19 +84,33 @@ public class TocAuthService implements EnvironmentAware, LoginRateLimiter {
         validatePhone(phone);
         rateLimitCheck(phone);
         String cooldownKey = CODE_KEY_PREFIX + phone + ":cd";
-        String lastSent = redisTemplate.opsForValue().get(cooldownKey);
-        if (lastSent != null) {
+        // TOC-UP-028：Redis SETNX 原子抢占 60s 冷却键，避免并发请求同时通过检查造成重复发短信/验证码互相覆盖
+        Boolean acquired = redisTemplate.opsForValue()
+                .setIfAbsent(cooldownKey, String.valueOf(System.currentTimeMillis()), RESEND_COOLDOWN);
+        if (Boolean.FALSE.equals(acquired)) {
             throw new BizException(ErrorCode.PARAM_INVALID, "发送过于频繁，请 60 秒后再试");
         }
+        boolean cooldownReserved = Boolean.TRUE.equals(acquired);
         String code = String.format("%06d", ThreadLocalRandom.current().nextInt(1000000));
-        // 复用统一 SmsService：logging（试点默认）仅写日志/aliyun 真实发送；发送失败不占冷却键
-        boolean sent = smsService.sendVerificationCode(phone, code, "toC 家庭版登录");
+        // 复用统一 SmsService：logging（试点默认）仅写日志/aliyun 真实发送；发送失败释放冷却键
+        boolean sent;
+        try {
+            sent = smsService.sendVerificationCode(phone, code, "toC 家庭版登录");
+        } catch (RuntimeException e) {
+            releaseCooldown(cooldownKey, cooldownReserved);
+            throw e;
+        }
         if (!sent) {
+            releaseCooldown(cooldownKey, cooldownReserved);
             throw new BizException(ErrorCode.INTERNAL_ERROR, "短信发送失败，请稍后重试");
         }
-        redisTemplate.opsForValue().set(CODE_KEY_PREFIX + phone, code, CODE_TTL);
-        redisTemplate.delete(CODE_KEY_PREFIX + phone + ":attempts");
-        redisTemplate.opsForValue().set(cooldownKey, String.valueOf(System.currentTimeMillis()), RESEND_COOLDOWN);
+        try {
+            redisTemplate.opsForValue().set(CODE_KEY_PREFIX + phone, code, CODE_TTL);
+            redisTemplate.delete(CODE_KEY_PREFIX + phone + ":attempts");
+        } catch (RuntimeException e) {
+            releaseCooldown(cooldownKey, cooldownReserved);
+            throw e;
+        }
 
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("phone", maskPhone(phone));
@@ -102,6 +120,19 @@ public class TocAuthService implements EnvironmentAware, LoginRateLimiter {
             result.put("code", code);
         }
         return result;
+    }
+
+    /** 发送失败/写入异常时释放已抢占的冷却键（best-effort，避免 60s 内无法重试） */
+    private void releaseCooldown(String cooldownKey, boolean reserved) {
+        if (!reserved) {
+            return;
+        }
+        try {
+            redisTemplate.delete(cooldownKey);
+        } catch (Exception e) {
+            // 冷却键释放失败不掩盖原始发送异常/业务错误，记录现场供排查
+            log.warn("toC 验证码冷却键释放失败: key={}, error={}", cooldownKey, e.getMessage());
+        }
     }
 
     /**
