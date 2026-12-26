@@ -232,6 +232,61 @@ describe('toC 家庭档案页（TOC-002）', () => {
     }))
   })
 
+  it('创建档案保存中重复点击只发起一次请求（TOC-UP-016）', async () => {
+    let resolveCreate: (value: unknown) => void = () => {}
+    mockCreate.mockImplementationOnce(() => new Promise((resolve) => { resolveCreate = resolve }))
+    render(<TocProfilesPage />)
+    await screen.findByText('小明')
+    fireEvent.input(screen.getAllByPlaceholderText('孩子昵称（必填）')[0], { target: { value: '小红' } })
+    const saveBtn = screen.getByText('添加档案')
+    fireEvent.click(saveBtn)
+    fireEvent.click(saveBtn)
+    expect(mockCreate).toHaveBeenCalledTimes(1)
+    await act(async () => {
+      resolveCreate({ profileId: 'p2', familyAccountId: 'f1', nickname: '小红' })
+      await Promise.resolve()
+    })
+    await waitFor(() => expect(mockCreate).toHaveBeenCalledTimes(1))
+  })
+
+  it('删除档案在途重复点击只发起一次请求，删除正在编辑的档案后退出编辑态（TOC-UP-016）', async () => {
+    let resolveDelete: () => void = () => {}
+    mockDelete.mockImplementationOnce(() => new Promise<void>((resolve) => { resolveDelete = resolve }))
+    render(<TocProfilesPage />)
+    await screen.findByText('小明')
+    fireEvent.click(screen.getByText('编辑'))
+    expect(screen.getByText('保存修改')).toBeInTheDocument()
+    const delBtn = screen.getByText('删除')
+    fireEvent.click(delBtn)
+    fireEvent.click(delBtn)
+    expect(mockDelete).toHaveBeenCalledTimes(1)
+    await act(async () => {
+      resolveDelete()
+      await Promise.resolve()
+    })
+    await waitFor(() => expect(screen.queryByText('保存修改')).not.toBeInTheDocument())
+  })
+
+  it('列表刷新：迟到的旧列表响应不覆盖较新结果（TOC-UP-016）', async () => {
+    let resolveSecond: (value: unknown) => void = () => {}
+    mockList
+      .mockImplementationOnce(() => Promise.resolve([{ profileId: 'p1', familyAccountId: 'f1', nickname: '小明' }]))
+      .mockImplementationOnce(() => new Promise((resolve) => { resolveSecond = resolve }))
+      .mockImplementationOnce(() => Promise.resolve([]))
+    render(<TocProfilesPage />)
+    await screen.findByText('小明')
+    fireEvent.input(screen.getAllByPlaceholderText('孩子昵称（必填）')[0], { target: { value: '小红' } })
+    fireEvent.click(screen.getByText('添加档案'))
+    await waitFor(() => expect(mockList).toHaveBeenCalledTimes(2))
+    fireEvent.click(screen.getByText('删除'))
+    await waitFor(() => expect(screen.getByText('还没有孩子档案，添加第一个吧')).toBeInTheDocument())
+    await act(async () => {
+      resolveSecond([{ profileId: 'p1', familyAccountId: 'f1', nickname: '小明' }])
+      await Promise.resolve()
+    })
+    expect(screen.queryByText('小明')).not.toBeInTheDocument()
+  })
+
   it('创建档案失败：显示错误消息', async () => {
     mockCreate.mockRejectedValueOnce(new Error('创建失败'))
     render(<TocProfilesPage />)

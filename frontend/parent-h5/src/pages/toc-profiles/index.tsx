@@ -3,7 +3,7 @@
  * 路由：/toc/profiles
  * 一账号多孩档案：列表/新建/编辑/删除（数据按家庭账号隔离）。
  */
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { View, Text, Input, Button } from '@tarojs/components'
 import Taro from '@tarojs/taro'
 import { validateTocNickname } from '../../utils/tocAuth'
@@ -31,6 +31,11 @@ export default function TocProfilesPage() {
   const [interests, setInterests] = useState('')
   const [editingId, setEditingId] = useState('')
   const [error, setError] = useState('')
+  const [saving, setSaving] = useState(false)
+  const [deletingId, setDeletingId] = useState('')
+  const savingRef = useRef(false)
+  const deletingIdsRef = useRef<Set<string>>(new Set())
+  const loadSeqRef = useRef(0)
 
   const GENDER_OPTIONS = [
     { value: 'MALE', label: '男孩' },
@@ -39,10 +44,12 @@ export default function TocProfilesPage() {
   ] as const
 
   const load = useCallback(async () => {
+    const seq = ++loadSeqRef.current
     try {
-      setProfiles(await listTocProfiles())
+      const list = await listTocProfiles()
+      if (seq === loadSeqRef.current) setProfiles(list)
     } catch (e) {
-      setError(e instanceof Error ? e.message : '档案加载失败')
+      if (seq === loadSeqRef.current) setError(e instanceof Error ? e.message : '档案加载失败')
     }
   }, [])
 
@@ -51,12 +58,15 @@ export default function TocProfilesPage() {
   }, [load])
 
   const handleSave = async () => {
+    if (savingRef.current) return
     setError('')
     const nicknameError = validateTocNickname(nickname)
     if (nicknameError) {
       setError(nicknameError)
       return
     }
+    savingRef.current = true
+    setSaving(true)
     try {
       // TOC-UP-015：清空可选字段需显式传 null（undefined 会被 JSON 序列化丢弃，后端无法区分未传与清空）
       const trimmedAge = age.trim()
@@ -79,10 +89,14 @@ export default function TocProfilesPage() {
       void load()
     } catch (e) {
       setError(e instanceof Error ? e.message : '保存失败')
+    } finally {
+      savingRef.current = false
+      setSaving(false)
     }
   }
 
   const handleEdit = (p: TocChildProfile) => {
+    if (deletingIdsRef.current.has(p.profileId)) return
     setEditingId(p.profileId)
     setNickname(p.nickname)
     setAge(p.age ? String(p.age) : '')
@@ -91,11 +105,25 @@ export default function TocProfilesPage() {
   }
 
   const handleDelete = async (profileId: string) => {
+    if (deletingIdsRef.current.has(profileId)) return
+    deletingIdsRef.current.add(profileId)
+    setDeletingId(profileId)
+    setError('')
     try {
       await deleteTocProfile(profileId)
+      if (editingId === profileId) {
+        setEditingId('')
+        setNickname('')
+        setAge('')
+        setGender('')
+        setInterests('')
+      }
       void load()
     } catch (e) {
       setError(e instanceof Error ? e.message : '删除失败')
+    } finally {
+      deletingIdsRef.current.delete(profileId)
+      setDeletingId((current) => (current === profileId ? '' : current))
     }
   }
 
@@ -149,7 +177,7 @@ export default function TocProfilesPage() {
           onInput={(e) => setInterests(inputValue(e))}
         />
         {error ? <Text className='toc-profiles__error'>{error}</Text> : null}
-        <Button className='toc-profiles__save' type='primary' onClick={() => void handleSave()}>
+        <Button className='toc-profiles__save' type='primary' disabled={saving || (!!editingId && deletingId === editingId)} onClick={() => void handleSave()}>
           {editingId ? '保存修改' : '添加档案'}
         </Button>
       </View>
@@ -174,7 +202,7 @@ export default function TocProfilesPage() {
                   成长观察
                 </Text>
                 <Text className='toc-profiles__item-btn' onClick={() => handleEdit(p)}>编辑</Text>
-                <Text className='toc-profiles__item-btn toc-profiles__item-btn--danger' onClick={() => void handleDelete(p.profileId)}>删除</Text>
+                <Text className='toc-profiles__item-btn toc-profiles__item-btn--danger' onClick={() => { if (deletingId !== p.profileId) void handleDelete(p.profileId) }}>{deletingId === p.profileId ? '删除中...' : '删除'}</Text>
               </View>
             </View>
           ))
