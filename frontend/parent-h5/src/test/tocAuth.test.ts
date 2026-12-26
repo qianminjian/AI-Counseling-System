@@ -3,7 +3,7 @@
  * 覆盖：手机号（空/非 11 位/合法）、验证码（空/非 6 位/合法）、昵称（空/合法）。
  */
 import { describe, it, expect } from 'vitest'
-import { validateTocPhone, validateTocCode, validateTocNickname, validateTocAge } from '../utils/tocAuth'
+import { validateTocPhone, validateTocCode, validateTocNickname, validateTocAge, validateTocInterests } from '../utils/tocAuth'
 
 describe('validateTocPhone', () => {
   it('空手机号拒绝', () => {
@@ -42,6 +42,27 @@ describe('validateTocNickname', () => {
 
   it('合法昵称通过', () => {
     expect(validateTocNickname('小明')).toBeNull()
+  })
+
+  it('超长昵称拒绝（TOC-UP-023）', () => {
+    expect(validateTocNickname('名'.repeat(50))).toBeNull()
+    expect(validateTocNickname('名'.repeat(51))).toBe('昵称不能超过 50 个字符')
+  })
+})
+
+describe('validateTocInterests（TOC-UP-023）', () => {
+  it('空值/空白允许（不设置）', () => {
+    expect(validateTocInterests('')).toBeNull()
+    expect(validateTocInterests('  ')).toBeNull()
+  })
+
+  it('合法与 500 字兴趣通过', () => {
+    expect(validateTocInterests('恐龙,画画')).toBeNull()
+    expect(validateTocInterests('兴'.repeat(500))).toBeNull()
+  })
+
+  it('超长兴趣拒绝（对齐后端 500 字上限）', () => {
+    expect(validateTocInterests('兴'.repeat(501))).toBe('兴趣内容不能超过 500 个字符')
   })
 })
 

@@ -26,10 +26,25 @@ export function validateTocCode(code: string): string | null {
   return null
 }
 
-/** 昵称校验（TOC-002 档案）：非空返回 null，否则返回错误文案。 */
+/** 昵称校验（TOC-002 档案）：非空且不超过 50 字返回 null，否则返回错误文案。 */
 export function validateTocNickname(nickname: string): string | null {
   if (!nickname || nickname.trim() === '') {
     return '昵称必填'
+  }
+  if (nickname.trim().length > 50) {
+    return '昵称不能超过 50 个字符'
+  }
+  return null
+}
+
+/** 兴趣校验（TOC-002 档案，TOC-UP-023）：空值允许（不设置）；超过 500 字拒绝（对齐后端）。 */
+export function validateTocInterests(interests: string): string | null {
+  const trimmed = (interests ?? '').trim()
+  if (!trimmed) {
+    return null
+  }
+  if (trimmed.length > 500) {
+    return '兴趣内容不能超过 500 个字符'
   }
   return null
 }

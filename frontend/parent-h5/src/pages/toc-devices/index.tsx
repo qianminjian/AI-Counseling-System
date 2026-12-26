@@ -72,6 +72,13 @@ export default function TocDevicesPage() {
     setError('')
     try {
       await tocUnbindDevice(deviceCode)
+      if (prefOpen === deviceCode) {
+        prefRequestSeq.current += 1
+        setPrefOpen('')
+        setPrefMsg('')
+        setPrefLoadState('loading')
+        setSaving(false)
+      }
       void load()
     } catch (e) {
       setError(e instanceof Error ? e.message : '解绑失败')

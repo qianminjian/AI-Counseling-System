@@ -6,7 +6,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { View, Text, Input, Button } from '@tarojs/components'
 import Taro from '@tarojs/taro'
-import { validateTocAge, validateTocNickname } from '../../utils/tocAuth'
+import { validateTocAge, validateTocInterests, validateTocNickname } from '../../utils/tocAuth'
 import {
   listTocProfiles,
   createTocProfile,
@@ -68,6 +68,11 @@ export default function TocProfilesPage() {
     const ageError = validateTocAge(age)
     if (ageError) {
       setError(ageError)
+      return
+    }
+    const interestsError = validateTocInterests(interests)
+    if (interestsError) {
+      setError(interestsError)
       return
     }
     savingRef.current = true

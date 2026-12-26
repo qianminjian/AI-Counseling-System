@@ -220,6 +220,20 @@ describe('toC 家庭档案页（TOC-002）', () => {
     expect(mockCreate).not.toHaveBeenCalled()
   })
 
+  it('创建档案：昵称/兴趣超长时前端校验报错且不调接口（TOC-UP-023）', async () => {
+    render(<TocProfilesPage />)
+    await screen.findByText('小明')
+    fireEvent.input(screen.getAllByPlaceholderText('孩子昵称（必填）')[0], { target: { value: '名'.repeat(51) } })
+    fireEvent.click(screen.getByText('添加档案'))
+    expect(await screen.findByText('昵称不能超过 50 个字符')).toBeInTheDocument()
+    expect(mockCreate).not.toHaveBeenCalled()
+    fireEvent.input(screen.getAllByPlaceholderText('孩子昵称（必填）')[0], { target: { value: '小红' } })
+    fireEvent.input(screen.getAllByPlaceholderText(/兴趣/)[0], { target: { value: '兴'.repeat(501) } })
+    fireEvent.click(screen.getByText('添加档案'))
+    expect(await screen.findByText('兴趣内容不能超过 500 个字符')).toBeInTheDocument()
+    expect(mockCreate).not.toHaveBeenCalled()
+  })
+
   it('编辑档案：回填表单并保存修改', async () => {
     render(<TocProfilesPage />)
     await screen.findByText('小明')
@@ -408,6 +422,15 @@ describe('toC 家庭设备页（TOC-003）', () => {
       await Promise.resolve()
     })
     expect(screen.queryByText('K7M2P9XW4AQ')).not.toBeInTheDocument()
+  })
+
+  it('解绑成功后关闭该设备偏好面板并清理偏好状态（TOC-UP-024）', async () => {
+    render(<TocDevicesPage />)
+    await screen.findByText('K7M2P9XW4AQ')
+    fireEvent.click(screen.getByText('偏好'))
+    expect(await screen.findByText('音量（0-100）：60')).toBeInTheDocument()
+    fireEvent.click(screen.getByText('解绑'))
+    await waitFor(() => expect(screen.queryByText('音量（0-100）：60')).not.toBeInTheDocument())
   })
 
   it('绑定新设备：输入合法 11 位设备码后跳转绑定页', async () => {
