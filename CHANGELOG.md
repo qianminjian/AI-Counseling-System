@@ -28,6 +28,7 @@
 
 ### 文档
 
+- docs: 2026-12-26 design/doing 专题核对与 doing/102 合并归档报告（DOING-CLEANUP-001，DOC-149，`reports/doing-cleanup-2026-12-26.md`）：doing/102 toC 儿童陪伴聊天助手技术范围完成 → 最终态并入主文档 01/02/03/05/06/07/08/09/10/12/13/15 并归档 `design/his/102_toC儿童陪伴聊天助手_升级方案与SPEC.md`，同步 DESIGN-OVERVIEW/STRUCTURE/TASK-TRACKER/BEACON/README/DEPLOY-GUIDE/DOC 引用；doing/100、doing/101 因 ESP32-S3 真机硬件与审批缺失保留不动并记录阻塞（无源码/API/schema 变更；未推送/部署/发布）
 - docs: 2026-12-26 家长端 toC 设备页解绑并发/列表竞态修复报告（TOC-UP-017，DOC-148，`reports/toc-device-unbind-concurrency-2026-12-26.md`）+ 同步 TASK-TRACKER、BEACON、design/12、design/05、发布就绪报告、商用准备报告与 CHANGELOG
 - docs: 2026-12-26 全项目商用准备评估、基线与推进计划（COMM-READY-001，DOC-147，`reports/commercial-readiness-2026-12-26.md`）+ 同步 TASK-TRACKER、BEACON、design/05 与 CHANGELOG：隔离副本基线（后端 2633 tests / 四端 1525 tests / 17 shell 套件 / voice 56 passed+1 skipped / 固件 63 checks；tts 缺 dashscope 9 failed、Docker daemon 不可用）；分域完成/阻塞/待验证、优先级/依赖/关键路径/验收标准/人日估算；外部阻塞与不确定性全量登记
 - docs: 2026-12-26 合规核对报告（COMP-AUDIT-001，DOC-146，`reports/compliance-retention-and-ai-label-audit-2026-12-26.md`）：删除权定时清理任务核对（代码/配置/迁移/单测证据 + 真实 DB 未验证边界）与 AI 生成内容标识现状核对（多端缺口 + 待负责人/法务决策选项）+ 同步 design/07、TASK-TRACKER、BEACON、design/05 与 CHANGELOG

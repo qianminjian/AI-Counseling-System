@@ -1,6 +1,6 @@
 # 无屏交互终端 ·「波波蛋 / 圆润小精灵」硬件落地实施方案
 
-> **2026-12-19 更新**：本硬件落地实施当前随 `design/doing/101_硬件终端_ESP32-S3_后续实施待办与执行手册.md`（DOC-130，HW-001~013）**暂缓实施**；终端固件工程与官方 BSP 复用见 `firmware/esp32-terminal/`（设计与接口契约 `design/doing/100`；toC 定位升级见 `design/doing/102`）。
+> **2026-12-19 更新**：本硬件落地实施当前随 `design/doing/101_硬件终端_ESP32-S3_后续实施待办与执行手册.md`（DOC-130，HW-001~013）**暂缓实施**；终端固件工程与官方 BSP 复用见 `firmware/esp32-terminal/`（设计与接口契约 `design/doing/100`；toC 定位升级见 `design/his/102`）。
 > **2026-12-20 更新（DOC-134）**：项目负责人指令「全面实施 doing/100」并授权 ESP-IDF 安装（红线 #5），硬件终端固件已启动实施——HW-001~007/010/011 完成，ESP-IDF 5.4.5 首次编译通过（app 1,630,736 B / merged-bin 0x710000 B / 0 工程 warning）；硬件采购/组装/3D 打印仍按本文档执行，真机 HW-008/009/012 待连接板卡（报告 `reports/hardware-terminal-implementation-2026-12-20.md`）。
 
 > 编号：NST-HW-02（落地实施方案）| 创建：2026-08-08 | 关联：NST-FRM-01（方案 A 波波蛋）、NST-HW-01（§2.2 试点采购清单）、NST-MFG-01（3D 打印）、NST-ENG-01（工程基线）
