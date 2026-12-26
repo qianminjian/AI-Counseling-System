@@ -1,6 +1,7 @@
 # toC 商用发布推进报告（2026-12-26，DOC-153 / TOC-COMM-001）
 
 > 任务来源：负责人「/doing 下专题核对/归档」后第 4 项「将 2c 的方向，全面推进商用发布的目标」。本轮在本地安全边界内继续完成 ToC 代码/测试/文档可执行项；生产发布、真实短信/加密/硬件等外部门禁未绕过。
+> **2026-12-26 执行更新（DOC-159 / OPS-PROD-001）**：按负责人后续指令已执行生产环境技术复建（远程独立项目 `mindsafe` 部署最新 `2b5039f1` backend/parent-h5 healthy）、备份卷 `mindsafe_dbbackups`/cron/手动备份/隔离恢复演练（计数一致通过）、权限与外部安全核查、真实环境 UAT 复测（smoke 32/32 + 模拟器 PASS=64 FAIL=0）；回滚镜像/前端/DB 素材保留。仍阻塞：root 侧 nginx `/parent/` 安全头与全量生产路由、云安全组/WAF/SSH 加固、正式发布审批/合规/SMS/加密/硬件门禁、DB 合成测试残留清理/换新库、异地备份；详见 `reports/production-rebuild-ops-2026-12-26.md`。
 > **2026-12-26 追加（DOC-154/155/156/157）**：继续推进 ToC 本地商用准备项——TOC-UP-021 后端设备偏好清空可选字段改显式 SET 允许置 null（后端全量 **2634 测试** 0 failures/2 skipped）；TOC-UP-022 parent-h5 档案年龄前端校验（`validateTocAge`）；TOC-UP-023 档案昵称≤50/兴趣≤500 前端长度校验对齐后端；TOC-UP-024 设备解绑当前展开偏好面板设备后关闭面板并失效在途偏好状态；parent-h5 **28 文件 280 测试** + tsc + lint(src) + build 全绿；四端前端合计 **1541 测试**。TOC-UP-001~024 全部完成；外部商用阻塞不变，详见 `reports/toc-preference-clear-fields-2026-12-26.md`、`reports/toc-profile-age-validation-2026-12-26.md`、`reports/toc-profile-field-limits-2026-12-26.md`、`reports/toc-unbind-pref-panel-reset-2026-12-26.md`。
 
 ## 一、本轮 ToC 推进结果

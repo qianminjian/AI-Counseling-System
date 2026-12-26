@@ -34,6 +34,7 @@
 
 ### 文档
 
+- docs: 2026-12-26 生产环境技术复建、备份/恢复演练、安全加固与真实环境 UAT 复测记录（OPS-PROD-001，DOC-159，`reports/production-rebuild-ops-2026-12-26.md`）：远程 mindsafe 最新 `2b5039f1` backend/parent-h5 部署 healthy、回滚素材保留；备份卷 mindsafe_dbbackups + cron + 704K 备份校验 + 隔离恢复演练通过；logs/backups 700 等安全加固与外部头/401 核查；UAT smoke 32/32 + 模拟器 PASS=64；root/云/正式审批/数据清洁/异地备份阻塞登记；+ 同步 DEPLOY-GUIDE、design/04、BEACON、TASK-TRACKER、商用/发布就绪报告与 CHANGELOG
 - docs: 2026-12-26 parent-h5 覆盖率门禁本地验证记录（TOC-COV-001，DOC-158，`reports/toc-parent-h5-coverage-verification-2026-12-26.md`）：隔离 mktemp 副本 `vitest run --coverage` 退出 0，Statements 91.39% / Branches 84.87% / Functions 86.93% / Lines 93.98% 均 ≥80%；+ 同步 design/05、TASK-TRACKER、BEACON 与 CHANGELOG
 - docs: 2026-12-26 ToC 本地商用准备补齐报告（TOC-UP-023/024，DOC-156/157，`reports/toc-profile-field-limits-2026-12-26.md`、`reports/toc-unbind-pref-panel-reset-2026-12-26.md`）+ 同步 TASK-TRACKER、BEACON、design/12、design/05、发布就绪报告、商用准备报告与 CHANGELOG
 - docs: 2026-12-26 ToC 本地商用准备补齐报告（TOC-UP-021/022，DOC-154/155，`reports/toc-preference-clear-fields-2026-12-26.md`、`reports/toc-profile-age-validation-2026-12-26.md`）+ 同步 TASK-TRACKER、BEACON、design/12、design/05、发布就绪报告、商用准备报告与 CHANGELOG
