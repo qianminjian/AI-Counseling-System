@@ -3,7 +3,7 @@
  * 覆盖：手机号（空/非 11 位/合法）、验证码（空/非 6 位/合法）、昵称（空/合法）。
  */
 import { describe, it, expect } from 'vitest'
-import { validateTocPhone, validateTocCode, validateTocNickname } from '../utils/tocAuth'
+import { validateTocPhone, validateTocCode, validateTocNickname, validateTocAge } from '../utils/tocAuth'
 
 describe('validateTocPhone', () => {
   it('空手机号拒绝', () => {
@@ -42,5 +42,29 @@ describe('validateTocNickname', () => {
 
   it('合法昵称通过', () => {
     expect(validateTocNickname('小明')).toBeNull()
+  })
+})
+
+describe('validateTocAge（TOC-UP-022）', () => {
+  it('空值或空白表示不设置，通过', () => {
+    expect(validateTocAge('')).toBeNull()
+    expect(validateTocAge('  ')).toBeNull()
+  })
+
+  it('1-18 整数合法通过', () => {
+    expect(validateTocAge('1')).toBeNull()
+    expect(validateTocAge('8')).toBeNull()
+    expect(validateTocAge('18')).toBeNull()
+  })
+
+  it('非整数/小数提示格式不正确', () => {
+    expect(validateTocAge('abc')).toBe('年龄格式不正确')
+    expect(validateTocAge('1.5')).toBe('年龄格式不正确')
+    expect(validateTocAge('-1')).toBe('年龄格式不正确')
+  })
+
+  it('越界整数提示范围错误', () => {
+    expect(validateTocAge('0')).toBe('年龄需在 1-18 之间')
+    expect(validateTocAge('19')).toBe('年龄需在 1-18 之间')
   })
 })

@@ -206,6 +206,20 @@ describe('toC 家庭档案页（TOC-002）', () => {
       expect.objectContaining({ nickname: '小红', age: 7, interests: '恐龙' })))
   })
 
+  it('创建档案：年龄越界/非整数时前端校验报错且不调接口（TOC-UP-022）', async () => {
+    render(<TocProfilesPage />)
+    await screen.findByText('小明')
+    fireEvent.input(screen.getAllByPlaceholderText('孩子昵称（必填）')[0], { target: { value: '小红' } })
+    fireEvent.input(screen.getAllByPlaceholderText('年龄')[0], { target: { value: '19' } })
+    fireEvent.click(screen.getByText('添加档案'))
+    expect(await screen.findByText('年龄需在 1-18 之间')).toBeInTheDocument()
+    expect(mockCreate).not.toHaveBeenCalled()
+    fireEvent.input(screen.getAllByPlaceholderText('年龄')[0], { target: { value: '1.5' } })
+    fireEvent.click(screen.getByText('添加档案'))
+    expect(await screen.findByText('年龄格式不正确')).toBeInTheDocument()
+    expect(mockCreate).not.toHaveBeenCalled()
+  })
+
   it('编辑档案：回填表单并保存修改', async () => {
     render(<TocProfilesPage />)
     await screen.findByText('小明')

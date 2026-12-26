@@ -33,3 +33,19 @@ export function validateTocNickname(nickname: string): string | null {
   }
   return null
 }
+
+/** 年龄校验（TOC-002 档案，TOC-UP-022）：空值允许（不设置）；非整数/越界返回错误文案（对齐后端）。 */
+export function validateTocAge(age: string): string | null {
+  const trimmed = (age ?? '').trim()
+  if (!trimmed) {
+    return null
+  }
+  if (!/^\d+$/.test(trimmed)) {
+    return '年龄格式不正确'
+  }
+  const value = Number(trimmed)
+  if (value < 1 || value > 18) {
+    return '年龄需在 1-18 之间'
+  }
+  return null
+}
