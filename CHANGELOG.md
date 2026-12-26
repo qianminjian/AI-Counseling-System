@@ -1,7 +1,8 @@
 ## 变更记录
 
 ### 代码与测试
-
+- fix(parent): 2026-12-26 ToC 成长观察缺 profileId 旧请求失效与隐私页迟到清单响应防护（TOC-UP-029/030，DOC-164/165）：toc-assessment 缺少 profileId 分支递增请求序号使在途旧请求失效；toc-privacy 删除成功后置 deletedRef 并递增序号忽略迟到/卸载后清单响应；隔离 mktemp 副本完全 mock 红测 2 failed → 定向 67 + parent-h5 全量 28 文件 282 测试 + tsc + lint(src) + build + 覆盖率四维度 ≥80% 全绿；无后端/API/schema 变更；未推送/部署/发布
+- fix(toc): 2026-12-26 ToC 后端并发/校验/设备写一致性加固（TOC-UP-025~028/031，DOC-160~163/166）：设备偏好并发首次保存撞唯一约束回查转显式 SET 更新；档案更新年龄拒绝小数截断与整数溢出回绕；恢复出厂显式 SET server_url=NULL；验证码发送改用 Redis setIfAbsent 原子冷却键并在失败/异常释放；设备解绑/恢复出厂/家庭解绑补齐 @Transactional；隔离 mktemp 副本红→绿，后端全量 6 模块 2639 测试（0 failures/0 errors/0 skipped）BUILD SUCCESS；无 schema/API 路径变更；未推送/部署/发布
 - fix(parent): 2026-12-26 档案页昵称/兴趣长度前端校验与解绑后偏好面板清理（TOC-UP-023/024，DOC-156/157）：`validateTocNickname` 增加 >50 拒绝、新增 `validateTocInterests`（空允许、>500 拒绝对齐后端），保存前校验不提交超长输入；`toc-devices` 解绑当前展开偏好面板设备成功后关闭面板、清空提示、复位加载/保存状态并递增请求序号失效迟到偏好响应；隔离 mktemp 副本完全 mock 红测 6 failed/69 passed → 定向 75 + parent-h5 全量 28 文件 280 测试 + tsc + lint(src) + build 全绿；无后端/API/schema 变更；未推送/部署/发布
 - fix(parent): 2026-12-26 toC 档案页年龄前端校验（TOC-UP-022，DOC-155）：新增 `validateTocAge`（空值允许；非整数/小数/负数「年龄格式不正确」；越界「年龄需在 1-18 之间」），保存前校验避免 `Number("abc")`→NaN 序列化 null 静默清空年龄；隔离 mktemp 副本完全 mock 红测 5 failed/64 passed → 定向 69 + parent-h5 全量 28 文件 274 测试 + tsc + lint(src) + build 全绿；无后端/API/schema 变更；未推送/部署/发布
 - fix(toc): 2026-12-26 后端 toC 设备偏好清空可选字段不持久化修复（TOC-UP-021，DOC-154）：`DevicePreferenceMapper` 新增 `updatePreferenceFields` 显式 SET 允许 volume/voicePersona/dialoguePref 置 null（WHERE 带 pref_id+family_account_id+device_code），`DevicePreferenceService.setPreferences` 更新分支改调之；隔离 mktemp 副本红测 service 2 failures → 后端全量 2634 测试（0 failures/2 skipped）BUILD SUCCESS；无 schema/API 路径变更；未推送/部署/发布
@@ -33,7 +34,7 @@
 - feat(test): TEST-006 前后端契约测试三层防线（DOC-058）：L1 ContractOpenApiIT（端点全量入 OpenAPI，5 断言）+ L2 gen-openapi-snapshot.sh（快照 123 paths/93 schemas 入库）+ L3 前端契约测试（schemaValidator 22 + apiContract 26 用例）；修复 MoodCheckResult 契约漂移（effect→toolId/preMood/postMood/delta/level/needsAttention 对齐后端）
 
 ### 文档
-
+- docs: 2026-12-26 ToC 本地商用准备补齐报告（TOC-UP-025~031，DOC-160~166，`reports/toc-preference-upsert-race-2026-12-26.md`、`reports/toc-profile-age-exact-integer-2026-12-26.md`、`reports/toc-device-factory-reset-2026-12-26.md`、`reports/toc-auth-send-code-cooldown-2026-12-26.md`、`reports/toc-assessment-missing-profile-race-2026-12-26.md`、`reports/toc-privacy-overview-late-response-2026-12-26.md`、`reports/toc-device-write-transactionality-2026-12-26.md`）+ 同步 TASK-TRACKER、BEACON、design/12、design/05、发布就绪报告、商用准备报告、推进报告与 CHANGELOG
 - docs: 2026-12-26 生产环境技术复建、备份/恢复演练、安全加固与真实环境 UAT 复测记录（OPS-PROD-001，DOC-159，`reports/production-rebuild-ops-2026-12-26.md`）：远程 mindsafe 最新 `2b5039f1` backend/parent-h5 部署 healthy、回滚素材保留；备份卷 mindsafe_dbbackups + cron + 704K 备份校验 + 隔离恢复演练通过；logs/backups 700 等安全加固与外部头/401 核查；UAT smoke 32/32 + 模拟器 PASS=64；root/云/正式审批/数据清洁/异地备份阻塞登记；+ 同步 DEPLOY-GUIDE、design/04、BEACON、TASK-TRACKER、商用/发布就绪报告与 CHANGELOG
 - docs: 2026-12-26 parent-h5 覆盖率门禁本地验证记录（TOC-COV-001，DOC-158，`reports/toc-parent-h5-coverage-verification-2026-12-26.md`）：隔离 mktemp 副本 `vitest run --coverage` 退出 0，Statements 91.39% / Branches 84.87% / Functions 86.93% / Lines 93.98% 均 ≥80%；+ 同步 design/05、TASK-TRACKER、BEACON 与 CHANGELOG
 - docs: 2026-12-26 ToC 本地商用准备补齐报告（TOC-UP-023/024，DOC-156/157，`reports/toc-profile-field-limits-2026-12-26.md`、`reports/toc-unbind-pref-panel-reset-2026-12-26.md`）+ 同步 TASK-TRACKER、BEACON、design/12、design/05、发布就绪报告、商用准备报告与 CHANGELOG

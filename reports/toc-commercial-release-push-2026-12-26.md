@@ -3,6 +3,7 @@
 > 任务来源：负责人「/doing 下专题核对/归档」后第 4 项「将 2c 的方向，全面推进商用发布的目标」。本轮在本地安全边界内继续完成 ToC 代码/测试/文档可执行项；生产发布、真实短信/加密/硬件等外部门禁未绕过。
 > **2026-12-26 执行更新（DOC-159 / OPS-PROD-001）**：按负责人后续指令已执行生产环境技术复建（远程独立项目 `mindsafe` 部署最新 `2b5039f1` backend/parent-h5 healthy）、备份卷 `mindsafe_dbbackups`/cron/手动备份/隔离恢复演练（计数一致通过）、权限与外部安全核查、真实环境 UAT 复测（smoke 32/32 + 模拟器 PASS=64 FAIL=0）；回滚镜像/前端/DB 素材保留。仍阻塞：root 侧 nginx `/parent/` 安全头与全量生产路由、云安全组/WAF/SSH 加固、正式发布审批/合规/SMS/加密/硬件门禁、DB 合成测试残留清理/换新库、异地备份；详见 `reports/production-rebuild-ops-2026-12-26.md`。
 > **2026-12-26 追加（DOC-154/155/156/157）**：继续推进 ToC 本地商用准备项——TOC-UP-021 后端设备偏好清空可选字段改显式 SET 允许置 null（后端全量 **2634 测试** 0 failures/2 skipped）；TOC-UP-022 parent-h5 档案年龄前端校验（`validateTocAge`）；TOC-UP-023 档案昵称≤50/兴趣≤500 前端长度校验对齐后端；TOC-UP-024 设备解绑当前展开偏好面板设备后关闭面板并失效在途偏好状态；parent-h5 **28 文件 280 测试** + tsc + lint(src) + build 全绿；四端前端合计 **1541 测试**。TOC-UP-001~024 全部完成；外部商用阻塞不变，详见 `reports/toc-preference-clear-fields-2026-12-26.md`、`reports/toc-profile-age-validation-2026-12-26.md`、`reports/toc-profile-field-limits-2026-12-26.md`、`reports/toc-unbind-pref-panel-reset-2026-12-26.md`。
+> **2026-12-26 追加（DOC-160~166）**：继续推进 ToC 本地商用准备项——TOC-UP-025 设备偏好并发首次保存撞唯一约束回查转更新；TOC-UP-026 档案更新年龄精确整数校验；TOC-UP-027 恢复出厂显式清空 server_url；TOC-UP-028 验证码发送 Redis 原子冷却键；TOC-UP-031 设备解绑/恢复出厂/家庭解绑补齐 @Transactional；TOC-UP-029 成长观察缺 profileId 使旧请求失效；TOC-UP-030 隐私页删除后迟到清单响应失效；隔离 mktemp 副本红→绿，后端全量 **2639 测试** 0 failures/0 errors/0 skipped，parent-h5 **28 文件 282 测试** + tsc + lint(src) + build + 覆盖率四维度 ≥80%（92.07/85.21/86.99/94.66），四端 **1543 测试**。TOC-UP-001~031 全部完成；外部商用阻塞不变，详见 `reports/toc-preference-upsert-race-2026-12-26.md`、`reports/toc-profile-age-exact-integer-2026-12-26.md`、`reports/toc-device-factory-reset-2026-12-26.md`、`reports/toc-auth-send-code-cooldown-2026-12-26.md`、`reports/toc-assessment-missing-profile-race-2026-12-26.md`、`reports/toc-privacy-overview-late-response-2026-12-26.md`、`reports/toc-device-write-transactionality-2026-12-26.md`。
 
 ## 一、本轮 ToC 推进结果
 
@@ -15,12 +16,19 @@
 | TOC-UP-018 / DOC-150 | `a1f28312` + 本次 docs | 隐私控制页删除在途同步锁防重复不可逆删除请求；删除中禁用取消/确认按钮 | 红 1 failed/55 passed → 定向 56 passed；全量纳入 269 |
 | TOC-UP-019 / DOC-151 | `69c1ebdc` + 本次 docs | 成长观察页加载请求序号防切换孩子/卸载后迟到响应覆盖新孩子数据、旧加载态/周报失败状态 | 红 1 failed/5 passed → 定向 6 passed；全量纳入 269 |
 | TOC-UP-020 / DOC-152 | `795008a2` + 本次 docs | 设备绑定提交在途锁/按钮禁用防重复请求（toC+校园）；验证码生成 effect 取消保护/旧码清理/清旧错误 | 红 1 failed/10 passed → 定向 11 passed；全量纳入 269 |
+| TOC-UP-025 / DOC-160 | `e52971ef` + 本次 docs | `DevicePreferenceService` 并发首次保存撞 `uk_device_prefs_family` 回查并发行并转显式 SET 更新 | 红 1 error → 定向 10 passed；后端全量 2639 |
+| TOC-UP-026 / DOC-161 | `66c344e6` + 本次 docs | `TocFamilyService.parseAge` 拒绝小数截断与整数溢出回绕，保持 1-18 范围 | 红 1 failure → 定向 11 passed；后端全量 2639 |
+| TOC-UP-027 / DOC-162 | `d360d707` + 本次 docs | `DeviceMapper.resetFactoryState` 显式 SET `server_url=NULL`，修复恢复出厂清空失效 | 红 1 failure → 定向 27 passed；后端全量 2639 |
+| TOC-UP-028 / DOC-163 | `e5587e90` + 本次 docs | `TocAuthService.sendCode` 使用 Redis `setIfAbsent` 原子冷却键，失败/异常释放并记录日志 | 红 3 failures → 定向 17 passed；后端全量 2639 |
+| TOC-UP-029 / DOC-164 | `0e4c7639` + 本次 docs | `toc-assessment` 缺少 profileId 分支递增请求序号使在途旧请求失效 | 红 1 failed → 定向 67 + parent-h5 282 passed |
+| TOC-UP-030 / DOC-165 | `0e4c7639` + 本次 docs | `toc-privacy` 删除成功后置 `deletedRef` 并递增序号忽略迟到/卸载后清单响应 | 红 1 failed → 定向 67 + parent-h5 282 passed |
+| TOC-UP-031 / DOC-166 | `d360d707` + 本次 docs | `DeviceService.unbind/factoryReset` 与 `TocDeviceService.unbind` 补齐 `@Transactional` 多写原子性 | 红 2 failures → 定向 33 passed；后端全量 2639 |
 
 - 三项修复后隔离副本最终验证：parent-h5 **28 文件 / 269 测试通过** + `tsc --noEmit` 0 + `oxlint src` 0（仅既有 warning）+ `taro build --type h5` 退出 0（1 既有体积 warning）；隔离目录 `/private/tmp/mindsafe-toc-drive-fIaQgk` 已复核并清理（ABSENT）。
-- 本轮后端未变更：沿用 2026-12-26 隔离基线 **2634 测试 0 失败（2 skipped）**（TOC-UP-021 后；此前基线 2633）、17/17 shell 套件、voice-service 56 passed/1 skipped、固件宿主 63 checks；四端前端合计 **1541 测试**（admin 64 / parent-h5 280 / student 976 / teacher 221）；OpenAPI 快照 192 paths/139 schemas（2026-12-20 刷新记录，未变更 API 形状）；远程 UAT PASS=64 FAIL=0 为 2026-12-20 历史记录未重跑。
+- 本轮最终隔离验证（DOC-160~166 后）：后端 **2639 tests 0 failures/0 errors/0 skipped（BUILD SUCCESS）**（common 46 / domain 72 / ai 530 / service 1376 / api 603 / app 12）、parent-h5 **28 文件 282 测试** + `tsc --noEmit` + `oxlint src` + `taro build --type h5` 全绿（覆盖率 Statements 92.07% / Branches 85.21% / Functions 86.99% / Lines 94.66%，四维度 ≥80%）；四端前端合计 **1543 测试**（admin 64 / parent-h5 282 / student 976 / teacher 221）；17/17 shell 套件、voice-service 56 passed/1 skipped、固件宿主 63 checks 与远程 UAT PASS=64 FAIL=0 为历史记录本轮未重跑；OpenAPI 快照 192 paths/139 schemas（未变更 API 形状）。
 
 ### 1.3 ToC 功能/测试完成度
-- TOC-UP-001~024 全部已完成（TASK-TRACKER §三十九）；TOC-UP-007 发布就绪加固 12 类问题已修复；ToC 成长观察/周报/趋势、家长预警、隐私擦除、设备绑定/偏好、登录/档案/隐私/设备页并发与竞态均已闭环；`design/doing` 中与 ToC 业务逻辑相关的专题均已归档。
+- TOC-UP-001~031 全部已完成（TASK-TRACKER §三十九）；TOC-UP-007 发布就绪加固 12 类问题已修复；ToC 成长观察/周报/趋势、家长预警、隐私擦除、设备绑定/偏好、登录/档案/隐私/设备页并发与竞态均已闭环；`design/doing` 中与 ToC 业务逻辑相关的专题均已归档。
 - 结论：**本地可安全实现的 ToC 代码/测试/文档工作已推进到位；正式商用发布仍受以下外部门禁约束，不能宣称已可上线。**
 
 ## 二、ToC 商用发布剩余阻塞（需负责人/外部，未绕过）
