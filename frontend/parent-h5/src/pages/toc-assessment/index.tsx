@@ -3,7 +3,7 @@
  * 路由：/toc/assessment?profileId={profileId}
  * 仅展示摘要级等级/维度/建议/预警/趋势/周报；绝不展示原始对话。
  */
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { View, Text } from '@tarojs/components'
 import Taro, { useRouter } from '@tarojs/taro'
 import {
@@ -40,13 +40,17 @@ export default function TocAssessmentPage() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [weeklyUnavailable, setWeeklyUnavailable] = useState(false)
+  const loadSeqRef = useRef(0)
 
   const load = useCallback(async () => {
     if (!profileId) {
+      setData(null)
+      setWeeklyReport(null)
       setError('缺少孩子档案信息')
       setLoading(false)
       return
     }
+    const seq = ++loadSeqRef.current
     setLoading(true)
     setError('')
     setWeeklyUnavailable(false)
@@ -54,24 +58,30 @@ export default function TocAssessmentPage() {
       const [assessment, weekly] = await Promise.all([
         getTocAssessment(profileId),
         getTocAssessmentWeekly(profileId).catch(() => {
-          setWeeklyUnavailable(true)
+          if (seq === loadSeqRef.current) setWeeklyUnavailable(true)
           return null
         }),
       ])
+      if (seq !== loadSeqRef.current) return
       setData(assessment)
       setWeeklyReport(weekly)
     } catch (e) {
+      if (seq !== loadSeqRef.current) return
       setData(null)
       setWeeklyReport(null)
       setError(e instanceof Error ? e.message : '成长观察加载失败')
     } finally {
-      setLoading(false)
+      if (seq === loadSeqRef.current) setLoading(false)
     }
   }, [profileId])
 
   useEffect(() => {
     void load()
   }, [load])
+
+  useEffect(() => () => {
+    loadSeqRef.current += 1
+  }, [])
 
   const trends = data?.trends
   const comparison = trends?.comparison

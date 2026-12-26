@@ -4,7 +4,8 @@
  *       周报降级、错误态、返回导航。
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen, fireEvent, waitFor } from '@testing-library/react'
+import { render, screen, fireEvent, waitFor, act } from '@testing-library/react'
+import { useRouter } from '@tarojs/taro'
 
 const mockGetTocAssessment = vi.fn()
 const mockGetTocAssessmentWeekly = vi.fn()
@@ -60,6 +61,7 @@ const weeklyReport = {
 describe('toC 成长观察页（doing/102）', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    vi.mocked(useRouter).mockImplementation(() => ({ params: { profileId: 'p1' } }))
     mockGetTocAssessment.mockResolvedValue(assessment)
     mockGetTocAssessmentWeekly.mockResolvedValue(weeklyReport)
   })
@@ -115,5 +117,30 @@ describe('toC 成长观察页（doing/102）', () => {
     await screen.findAllByText(/建议关注/)
     fireEvent.click(screen.getByText('返回'))
     await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith({ url: '/pages/toc-profiles/index' }))
+  })
+
+  it('切换孩子后迟到旧请求响应不覆盖新孩子数据（TOC-UP-019）', async () => {
+    let resolveOld: (value: unknown) => void = () => {}
+    mockGetTocAssessment
+      .mockImplementationOnce(() => new Promise((resolve) => { resolveOld = resolve }))
+      .mockResolvedValueOnce({
+        ...assessment,
+        profileId: 'p2',
+        nickname: '小红',
+        level: 'L0',
+        levelLabel: '平稳',
+        summary: '小红最近状态平稳',
+      })
+    const { rerender } = render(<TocAssessmentPage />)
+    await waitFor(() => expect(mockGetTocAssessment).toHaveBeenCalledWith('p1'))
+    vi.mocked(useRouter).mockImplementation(() => ({ params: { profileId: 'p2' } }))
+    rerender(<TocAssessmentPage />)
+    expect(await screen.findByText('小红')).toBeInTheDocument()
+    await act(async () => {
+      resolveOld(assessment)
+      await Promise.resolve()
+    })
+    expect(screen.queryByText('小明')).not.toBeInTheDocument()
+    expect(screen.getByText('小红')).toBeInTheDocument()
   })
 })
