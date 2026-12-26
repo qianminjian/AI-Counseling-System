@@ -5,6 +5,7 @@ import com.mindsafe.domain.mapper.DevicePreferenceMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.dao.DuplicateKeyException;
 
 import java.time.Instant;
 import java.util.Map;
@@ -68,6 +69,27 @@ class DevicePreferenceServiceTest {
         assertThatThrownBy(() -> service.setPreferences(familyAccountId, deviceCode, 150, null, null))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("0-100");
+    }
+
+    @Test
+    @DisplayName("TOC-UP-025 set：并发首次创建撞唯一约束 → 回查并更新而非 500")
+    void setRecoversFromConcurrentInsert() {
+        DevicePreference concurrent = new DevicePreference();
+        concurrent.setPrefId(UUID.randomUUID());
+        concurrent.setDeviceCode(deviceCode);
+        concurrent.setFamilyAccountId(familyAccountId);
+        // 首次 find=null（走 insert）→ 撞唯一约束后回查得到并发创建行 → 返回前 getPreferences 再查
+        when(preferenceMapper.selectOne(any())).thenReturn(null, concurrent, concurrent);
+        when(preferenceMapper.insert(any(DevicePreference.class)))
+                .thenThrow(new DuplicateKeyException("uk_device_prefs_family"));
+
+        Map<String, Object> result = service.setPreferences(familyAccountId, deviceCode, 80, "bobo", "gentle");
+
+        assertThat(result.get("volume")).isEqualTo(80);
+        assertThat(result.get("voicePersona")).isEqualTo("bobo");
+        assertThat(result.get("dialoguePref")).isEqualTo("gentle");
+        verify(preferenceMapper).updatePreferenceFields(eq(concurrent.getPrefId()), eq(familyAccountId),
+                eq(deviceCode), eq(80), eq("bobo"), eq("gentle"), any(Instant.class));
     }
 
     @Test

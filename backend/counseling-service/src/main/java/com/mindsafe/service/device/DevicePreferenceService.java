@@ -3,6 +3,7 @@ package com.mindsafe.service.device;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.mindsafe.domain.entity.DevicePreference;
 import com.mindsafe.domain.mapper.DevicePreferenceMapper;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 
 import java.time.Instant;
@@ -72,7 +73,23 @@ public class DevicePreferenceService {
             pref.setVoicePersona(persona);
             pref.setDialoguePref(dialogue);
             pref.setUpdatedAt(now);
-            preferenceMapper.insert(pref);
+            try {
+                preferenceMapper.insert(pref);
+            } catch (DuplicateKeyException dup) {
+                // TOC-UP-025：并发首次保存撞唯一约束 uk_device_prefs_family → 回查并发创建行并转为更新，
+                // 避免用户看到 500 或重试后残留旧值。
+                DevicePreference concurrent = find(familyAccountId, deviceCode);
+                if (concurrent == null) {
+                    throw dup;
+                }
+                pref = concurrent;
+                pref.setVolume(volume);
+                pref.setVoicePersona(persona);
+                pref.setDialoguePref(dialogue);
+                pref.setUpdatedAt(now);
+                preferenceMapper.updatePreferenceFields(pref.getPrefId(), familyAccountId, deviceCode,
+                        pref.getVolume(), pref.getVoicePersona(), pref.getDialoguePref(), pref.getUpdatedAt());
+            }
         } else {
             pref.setVolume(volume);
             pref.setVoicePersona(persona);
