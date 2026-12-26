@@ -2,6 +2,7 @@
 
 ### 代码与测试
 
+- fix(parent): 2026-12-26 家长端 toC 档案页保存/删除并发与过期编辑态修复（TOC-UP-016，DOC-144）：保存/删除增加在途锁与按钮禁用/删除中状态（防双击重复创建/更新/删除），删除正在编辑的档案后重置编辑态与表单，列表加载加请求序号防迟到旧列表覆盖新结果；隔离 mktemp 副本红测 2 failed/50 passed → 全量 28 文件 264 测试 + tsc + lint(src) + build 全绿；无后端/API/schema 变更；未推送/部署/发布
 - fix(toc): 2026-12-26 toC 孩子档案清空可选字段不持久化修复（TOC-UP-015，DOC-143）：编辑档案清空年龄/性别/兴趣时前端显式提交 `null`（原 `undefined` 被 JSON 丢弃），后端新增 `TocChildProfileMapper.updateProfileFields` 显式 SET 允许置 null（原 `updateById` 默认 NOT_NULL 跳过 null 列），WHERE 带 family_account_id 归属条件；隔离 mktemp 副本红测后端 2 failures/前端 1 failed → 后端全量 2633 测试（+2，0 失败，2 skipped）+ parent-h5 全量 28 文件 261 测试 + tsc + lint(src) + build 全绿；同步全项目隔离基线（四端 1521 tests + build、shell/firmware/voice 通过，tts 缺 dashscope 环境限制、Docker daemon 不可用）；无 schema/API 路径变更；未推送/部署/发布
 - fix(parent): 2026-12-21 toC 登录页验证码/登录注册并发提交防护修复（TOC-UP-014，DOC-142）：获取验证码增加同步在途锁与发送中状态并清理既有倒计时定时器（防重复发送与多定时器递减/泄漏）；登录/注册共享在途锁并禁用按钮（防重复登录或登录在途并发注册）；隔离 mktemp 副本完全 mock 红测 3 failed/46 passed → 定向 49 + 全量 28 文件 260 测试 + tsc + build 全绿；无后端/API/schema 变更；未推送/部署/发布
 - fix(parent): 2026-12-21 家长端同意管理页切换孩子授权状态竞态与二次确认残留修复（TOC-UP-013，DOC-141）：授权状态查询增加请求序号，仅当前孩子最新请求可更新状态/加载态；切换孩子重置二次确认，避免把对上一个孩子的确认状态用于新孩子；隔离 mktemp 副本完全 mock 红测 3 failed/17 passed → 定向 20 + 全量 28 文件 257 测试 + tsc + build 全绿；无后端/API/schema 变更；未推送/部署/发布
@@ -24,6 +25,7 @@
 
 ### 文档
 
+- docs: 2026-12-26 家长端 toC 档案页并发/过期编辑态修复报告（TOC-UP-016，DOC-144，`reports/toc-profile-concurrency-guards-2026-12-26.md`）+ 同步 TASK-TRACKER、BEACON、design/12、design/05、发布就绪报告与 CHANGELOG
 - docs: 2026-12-26 toC 孩子档案清空可选字段修复报告（TOC-UP-015，DOC-143，`reports/toc-profile-clear-fields-2026-12-26.md`）+ 同步 TASK-TRACKER、BEACON、design/12、design/05、发布就绪报告与 CHANGELOG
 - docs: 2026-12-21 toC 登录页并发提交防护修复报告（TOC-UP-014，`reports/toc-login-concurrent-submit-2026-12-21.md`）+ 同步 TASK-TRACKER、BEACON、design/12、design/05、发布就绪报告与 CHANGELOG
 - docs: 2026-12-21 家长端同意管理页切换孩子状态竞态与二次确认残留修复报告（TOC-UP-013，`reports/toc-consent-child-switch-state-2026-12-21.md`）+ 同步 TASK-TRACKER、BEACON、design/12、design/05、发布就绪报告与 CHANGELOG
