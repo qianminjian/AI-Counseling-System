@@ -2,6 +2,7 @@
 
 ### 代码与测试
 
+- fix(retention): 2026-12-26 删除权定时清理任务核对与过时说明更正（COMP-AUDIT-001，DOC-146）：核对 `DataRetentionCleanupJob`（`@EnableScheduling`/每日03:00/普通180天/高风险365天/撤回学生声纹记忆情绪日记优先清理/三类系统级审计）与 V47 `audit_logs.tenant_id` 可空迁移；更正 Job 注释与 `ConsentWithdrawalService` 撤回审计文案（V47 已可落库、撤回优先清理已支持）；隔离副本后端全量 2633 测试通过；未擅自改清理口径/对外文案，真实 DB 调度落库与 AI 生成内容标识待负责人/法务决策（红线 #7）
 - test(scripts): 2026-12-26 消除 shell 单测固定 `/tmp` 路径写入（TEST-ISO-001，DOC-145）：`verify-metrics-sync-test.sh`、`verify-model-names-test.sh`、`verify-config-passthrough-test.sh`、`backup-common.sh` 改用 `mktemp` + trap 隔离日志/探针文件，移除固定 `/tmp/bc_probe.out` 写入与 `rm -f`；隔离副本原样运行 4/4 通过，固定 `/tmp` 路径运行前后均 ABSENT；无生产代码变更；未推送/部署/发布
 - fix(parent): 2026-12-26 家长端 toC 档案页保存/删除并发与过期编辑态修复（TOC-UP-016，DOC-144）：保存/删除增加在途锁与按钮禁用/删除中状态（防双击重复创建/更新/删除），删除正在编辑的档案后重置编辑态与表单，列表加载加请求序号防迟到旧列表覆盖新结果；隔离 mktemp 副本红测 2 failed/50 passed → 全量 28 文件 264 测试 + tsc + lint(src) + build 全绿；无后端/API/schema 变更；未推送/部署/发布
 - fix(toc): 2026-12-26 toC 孩子档案清空可选字段不持久化修复（TOC-UP-015，DOC-143）：编辑档案清空年龄/性别/兴趣时前端显式提交 `null`（原 `undefined` 被 JSON 丢弃），后端新增 `TocChildProfileMapper.updateProfileFields` 显式 SET 允许置 null（原 `updateById` 默认 NOT_NULL 跳过 null 列），WHERE 带 family_account_id 归属条件；隔离 mktemp 副本红测后端 2 failures/前端 1 failed → 后端全量 2633 测试（+2，0 失败，2 skipped）+ parent-h5 全量 28 文件 261 测试 + tsc + lint(src) + build 全绿；同步全项目隔离基线（四端 1521 tests + build、shell/firmware/voice 通过，tts 缺 dashscope 环境限制、Docker daemon 不可用）；无 schema/API 路径变更；未推送/部署/发布
@@ -26,6 +27,7 @@
 
 ### 文档
 
+- docs: 2026-12-26 合规核对报告（COMP-AUDIT-001，DOC-146，`reports/compliance-retention-and-ai-label-audit-2026-12-26.md`）：删除权定时清理任务核对（代码/配置/迁移/单测证据 + 真实 DB 未验证边界）与 AI 生成内容标识现状核对（多端缺口 + 待负责人/法务决策选项）+ 同步 design/07、TASK-TRACKER、BEACON、design/05 与 CHANGELOG
 - docs: 2026-12-26 shell 单测固定 `/tmp` 写入治理报告（TEST-ISO-001，DOC-145，`reports/test-shell-isolation-hardening-2026-12-26.md`）+ 同步 TASK-TRACKER、BEACON、design/05 与 CHANGELOG
 - docs: 2026-12-26 家长端 toC 档案页并发/过期编辑态修复报告（TOC-UP-016，DOC-144，`reports/toc-profile-concurrency-guards-2026-12-26.md`）+ 同步 TASK-TRACKER、BEACON、design/12、design/05、发布就绪报告与 CHANGELOG
 - docs: 2026-12-26 toC 孩子档案清空可选字段修复报告（TOC-UP-015，DOC-143，`reports/toc-profile-clear-fields-2026-12-26.md`）+ 同步 TASK-TRACKER、BEACON、design/12、design/05、发布就绪报告与 CHANGELOG
