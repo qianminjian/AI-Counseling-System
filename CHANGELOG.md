@@ -27,6 +27,7 @@
 
 ### 文档
 
+- docs: 2026-12-26 全项目商用准备评估、基线与推进计划（COMM-READY-001，DOC-147，`reports/commercial-readiness-2026-12-26.md`）+ 同步 TASK-TRACKER、BEACON、design/05 与 CHANGELOG：隔离副本基线（后端 2633 tests / 四端 1525 tests / 17 shell 套件 / voice 56 passed+1 skipped / 固件 63 checks；tts 缺 dashscope 9 failed、Docker daemon 不可用）；分域完成/阻塞/待验证、优先级/依赖/关键路径/验收标准/人日估算；外部阻塞与不确定性全量登记
 - docs: 2026-12-26 合规核对报告（COMP-AUDIT-001，DOC-146，`reports/compliance-retention-and-ai-label-audit-2026-12-26.md`）：删除权定时清理任务核对（代码/配置/迁移/单测证据 + 真实 DB 未验证边界）与 AI 生成内容标识现状核对（多端缺口 + 待负责人/法务决策选项）+ 同步 design/07、TASK-TRACKER、BEACON、design/05 与 CHANGELOG
 - docs: 2026-12-26 shell 单测固定 `/tmp` 写入治理报告（TEST-ISO-001，DOC-145，`reports/test-shell-isolation-hardening-2026-12-26.md`）+ 同步 TASK-TRACKER、BEACON、design/05 与 CHANGELOG
 - docs: 2026-12-26 家长端 toC 档案页并发/过期编辑态修复报告（TOC-UP-016，DOC-144，`reports/toc-profile-concurrency-guards-2026-12-26.md`）+ 同步 TASK-TRACKER、BEACON、design/12、design/05、发布就绪报告与 CHANGELOG
