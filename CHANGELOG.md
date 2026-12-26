@@ -2,6 +2,7 @@
 
 ### 代码与测试
 
+- fix(parent): 2026-12-26 家长端 toC 设备页解绑并发与列表刷新竞态修复（TOC-UP-017，DOC-148）：解绑增加在途锁与「解绑中...」状态（防双击重复解绑）并清空旧错误，设备列表加载增加请求序号防迟到旧响应覆盖较新结果；隔离 mktemp 副本完全 mock 红测 2 failed/53 passed → 全量 28 文件 266 测试 + tsc + lint(src) + build 全绿；无后端/API/schema 变更；未推送/部署/发布
 - fix(retention): 2026-12-26 删除权定时清理任务核对与过时说明更正（COMP-AUDIT-001，DOC-146）：核对 `DataRetentionCleanupJob`（`@EnableScheduling`/每日03:00/普通180天/高风险365天/撤回学生声纹记忆情绪日记优先清理/三类系统级审计）与 V47 `audit_logs.tenant_id` 可空迁移；更正 Job 注释与 `ConsentWithdrawalService` 撤回审计文案（V47 已可落库、撤回优先清理已支持）；隔离副本后端全量 2633 测试通过；未擅自改清理口径/对外文案，真实 DB 调度落库与 AI 生成内容标识待负责人/法务决策（红线 #7）
 - test(scripts): 2026-12-26 消除 shell 单测固定 `/tmp` 路径写入（TEST-ISO-001，DOC-145）：`verify-metrics-sync-test.sh`、`verify-model-names-test.sh`、`verify-config-passthrough-test.sh`、`backup-common.sh` 改用 `mktemp` + trap 隔离日志/探针文件，移除固定 `/tmp/bc_probe.out` 写入与 `rm -f`；隔离副本原样运行 4/4 通过，固定 `/tmp` 路径运行前后均 ABSENT；无生产代码变更；未推送/部署/发布
 - fix(parent): 2026-12-26 家长端 toC 档案页保存/删除并发与过期编辑态修复（TOC-UP-016，DOC-144）：保存/删除增加在途锁与按钮禁用/删除中状态（防双击重复创建/更新/删除），删除正在编辑的档案后重置编辑态与表单，列表加载加请求序号防迟到旧列表覆盖新结果；隔离 mktemp 副本红测 2 failed/50 passed → 全量 28 文件 264 测试 + tsc + lint(src) + build 全绿；无后端/API/schema 变更；未推送/部署/发布
@@ -27,6 +28,7 @@
 
 ### 文档
 
+- docs: 2026-12-26 家长端 toC 设备页解绑并发/列表竞态修复报告（TOC-UP-017，DOC-148，`reports/toc-device-unbind-concurrency-2026-12-26.md`）+ 同步 TASK-TRACKER、BEACON、design/12、design/05、发布就绪报告、商用准备报告与 CHANGELOG
 - docs: 2026-12-26 全项目商用准备评估、基线与推进计划（COMM-READY-001，DOC-147，`reports/commercial-readiness-2026-12-26.md`）+ 同步 TASK-TRACKER、BEACON、design/05 与 CHANGELOG：隔离副本基线（后端 2633 tests / 四端 1525 tests / 17 shell 套件 / voice 56 passed+1 skipped / 固件 63 checks；tts 缺 dashscope 9 failed、Docker daemon 不可用）；分域完成/阻塞/待验证、优先级/依赖/关键路径/验收标准/人日估算；外部阻塞与不确定性全量登记
 - docs: 2026-12-26 合规核对报告（COMP-AUDIT-001，DOC-146，`reports/compliance-retention-and-ai-label-audit-2026-12-26.md`）：删除权定时清理任务核对（代码/配置/迁移/单测证据 + 真实 DB 未验证边界）与 AI 生成内容标识现状核对（多端缺口 + 待负责人/法务决策选项）+ 同步 design/07、TASK-TRACKER、BEACON、design/05 与 CHANGELOG
 - docs: 2026-12-26 shell 单测固定 `/tmp` 写入治理报告（TEST-ISO-001，DOC-145，`reports/test-shell-isolation-hardening-2026-12-26.md`）+ 同步 TASK-TRACKER、BEACON、design/05 与 CHANGELOG

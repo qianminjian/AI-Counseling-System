@@ -7,11 +7,12 @@
 ## 一、本轮结论摘要
 
 1. **产品功能主体已实现，但项目尚不具备直接商用上线条件**：剩余工作主要不是继续堆功能，而是 **外部合规/法务/凭据/硬件/生产环境重建与演练**，以及 **真实数据库/真实设备/生产冒烟等验收验证**。
-2. **本地可安全验证的代码基线整体健康**：隔离副本实跑后端 6 模块 **2633 测试 0 失败（2 skipped）**；四端前端合计 **1525 测试通过**（admin 64 / parent-h5 264 / student 976 / teacher 221）+ tsc/build/lint(src) 全通过；17 个 shell 测试套件全部通过；voice-service 56 passed/1 skipped；固件宿主单测 63 checks passed。
+2. **本地可安全验证的代码基线整体健康**：隔离副本实跑后端 6 模块 **2633 测试 0 失败（2 skipped）**；四端前端合计 **1527 测试通过**（admin 64 / parent-h5 266 / student 976 / teacher 221）+ tsc/build/lint(src) 全通过；17 个 shell 测试套件全部通过；voice-service 56 passed/1 skipped；固件宿主单测 63 checks passed。
 3. **本机环境限制（不是代码失败，需在 CI/真实环境补验）**：Docker daemon 不可用→未跑 Docker Build Smoke / 真实 PostgreSQL 集成清理演练；tts-service 本地 venv 缺 `dashscope`/`edge-tts`→99 passed/9 failed（环境缺依赖，未联网安装）；真实浏览器/真机硬件 E2E 未执行。
-4. **本轮已在本地安全推进并提交 4 项工作**（全部未推送/未部署/未发布）：
+4. **本轮已在本地安全推进并提交 5 项工作**（全部未推送/未部署/未发布）：
    - **TOC-UP-015**（`105d9a09` + docs `496b635d`）：修复 toC 孩子档案编辑清空年龄/性别/兴趣不落库（前端显式 null + 后端显式 SET）。
    - **TOC-UP-016**（`a1bb686b` + docs `b8788017`）：修复 toC 档案页保存/删除并发重复提交、删除编辑中档案残留编辑态、列表迟到响应覆盖。
+   - **TOC-UP-017**（`8c59d74f` + docs 本次）：修复 toC 设备页解绑并发重复提交与设备列表迟到响应覆盖。
    - **TEST-ISO-001**（`570818a9` + docs `750143e6`）：4 个 shell 单测固定 `/tmp` 写入改为 `mktemp` + trap，隔离边界问题闭环。
    - **COMP-AUDIT-001**（`b5cfcc45` + docs `8f2230d4`）：完成 design/07 §9 两项 Agent 核对（删除权定时清理任务核对、AI 生成内容标识多端现状核对），更正过时注释/审计文案；法务/负责人决策项已登记未擅自实施。
 5. **关键路径**：企业主体/法务审定（告知同意、隐私政策、AI 标识与 ToC 口径）→ 等保二级/算法备案/教育 App 备案（外部周期 1-3 月/30-60 工作日）→ 生产环境重建与密钥/凭据（含短信/企微/加密启用决策）→ 恢复演练与生产冒烟/E2E → 发布审批。硬件真机验证与上述部分工作可并行，但依赖板卡到位。
@@ -31,7 +32,7 @@
 |------|------|-------------|
 | 后端全量单测（`mvn -o test`） | **2633 tests，0 failures，0 errors，2 skipped；BUILD SUCCESS**（common 46 / domain 72 / ai 530 / service 1370 / api 603 / app 12） | 最终状态（含 TOC-UP-015 +2 测试、COMP-AUDIT 文案修正）；基线（改动前）为 2631 测试全绿；本地无 DB 集成测试（`*IT` 需 Docker/CI PostgreSQL） |
 | admin-web vitest | 23 文件 **64 tests passed** | 隔离副本；基线（本轮未改 admin-web） |
-| parent-h5 vitest | 28 文件 **264 tests passed** | 基线 260 → TOC-UP-015 +1（261）→ TOC-UP-016 +3（264）；定向 `toc.test.tsx` 53 passed |
+| parent-h5 vitest | 28 文件 **266 tests passed** | 基线 260 → TOC-UP-015 +1（261）→ TOC-UP-016 +3（264）→ TOC-UP-017 +2（266）；定向 `toc.test.tsx` 55 passed |
 | student-h5 vitest | 78 文件 **976 tests passed** | 基线（本轮未改 student-h5） |
 | teacher-web vitest | 35 文件 **221 tests passed** | 基线（本轮未改 teacher-web） |
 | 四端 tsc / build | 全部退出 0 | admin/student/teacher：`tsc` + `vite build`；parent-h5：`tsc --noEmit` + `taro build --type h5`（webpack 5.91.0 compiled with 1 既有体积 warning） |
@@ -58,8 +59,8 @@
 
 | 项 | 状态 | 证据/说明 | 剩余验收 | 估算人日（本地/团队） |
 |----|------|-----------|----------|----------------------|
-| toB 校园版核心功能（学生/教师/家长/管理端、对话/风险/预警/报告等） | 🟡 | 代码与测试覆盖（本轮四端 1525 tests + 后端 2633 tests 全绿）；历史 CI/远程 UAT 通过；此前多轮 UAT 修复报告（`reports/UAT缺陷修复报告-20260723.md` 等） | 生产复建后真实校园场景 E2E/UAT + 生产后置冒烟；真实浏览器/移动端走查 | 2-4（+学校/测试资源） |
-| toC 家庭版（注册登录/档案/设备/偏好/隐私/成长观察/周报/聊天） | 🟡 | 本轮继续修复 TOC-UP-015 档案清空持久化、TOC-UP-016 档案页并发/过期编辑态；parent-h5 264 tests + tsc/build 全绿；历史远程 UAT PASS=64 | 远程 UAT 需在复建/测试环境复跑回归；真机/真实短信/真实设备 E2E | 1-3（+外部条件） |
+| toB 校园版核心功能（学生/教师/家长/管理端、对话/风险/预警/报告等） | 🟡 | 代码与测试覆盖（本轮四端 1527 tests + 后端 2633 tests 全绿）；历史 CI/远程 UAT 通过；此前多轮 UAT 修复报告（`reports/UAT缺陷修复报告-20260723.md` 等） | 生产复建后真实校园场景 E2E/UAT + 生产后置冒烟；真实浏览器/移动端走查 | 2-4（+学校/测试资源） |
+| toC 家庭版（注册登录/档案/设备/偏好/隐私/成长观察/周报/聊天） | 🟡 | 本轮继续修复 TOC-UP-015 档案清空持久化、TOC-UP-016 档案页并发/过期编辑态、TOC-017 设备解绑并发与列表竞态；parent-h5 266 tests + tsc/build 全绿；历史远程 UAT PASS=64 | 远程 UAT 需在复建/测试环境复跑回归；真机/真实短信/真实设备 E2E | 1-3（+外部条件） |
 | 硬件终端（ESP32-S3，波波小伙伴） | ⛔ | 固件主体已实施（`design/doing/101`，2026-12-20 首次 `idf.py build` 通过记录在 `reports/hardware-terminal-implementation-2026-12-20.md`）；本轮宿主单测 63 checks 通过；**无 ESP32-S3 板卡**，HW-008/009/012/013 与 E2E-01~13 未做 | 连接真机烧录/功能/稳定性/网络/音频/SSE/TTS/语音唤醒/多孩切换/断网等真机验证与 E2E；`report/online` 首次注册信任边界设计审批；固件显式 mode UI/IPC 规格 | 4-8（板卡到位后，不含采购等待） |
 | 真实支付/计费（若 toC 商业化需线上收款） | ⬜/待确认 | 后端存在租户套餐/权益（`TenantPlanResolver`/`EntitlementFilter`）代码；仓库未发现真实支付渠道接入；需确认 toC 收费模式（学校代收/线下合同/线上支付） | 若需线上支付：渠道选型/接入/对账/退款/合规另有工作包（需负责人确认范围） | 待确认（不在现有估算） |
 
@@ -136,7 +137,7 @@
 2. CI 复跑（推送/触发需用户授权，本轮不推）覆盖 backend `mvn verify`（含 IT/Schema Snapshot/覆盖率）、python tts/voice、Docker Build Smoke、dependency-scan、frontend-build；补本地缺失的 tts 依赖验证环境。
 3. 生产部署/恢复/告警演练脚本化验证（`deploy.sh`/`restore.sh`/`service-manager.sh`、备份 cron、远程备份）。
 4. 发布前测试账号/弱密码清理与发布检查表执行；OpenAPI/文档同步复核。
-5. 持续本地代码审查修复（例如 toC `toc-devices` 解绑按钮并发/二次确认、assessment 请求竞态等剩余小项）——不阻塞主关键路径，可与外部等待并行。
+5. 持续本地代码审查修复（例如 toC `toc-assessment` 请求竞态、其他页面二次确认/交互细节等剩余小项；`toc-devices` 解绑并发已于 TOC-UP-017 修复）——不阻塞主关键路径，可与外部等待并行。
 
 **P2（上线后/持续运营）**
 1. 年度合规审计报送（COMP-007）、持续内容与模型评估、客服/学校运维、性能容量优化、体验优化。
@@ -181,6 +182,7 @@
 |------|------|------|------|
 | `105d9a09` / `496b635d` | DOC-143 / TOC-UP-015 | 档案编辑清空可选字段持久化修复（前端显式 null + 后端 `updateProfileFields` 显式 SET） | 后端 2633 tests、parent-h5 261 tests、tsc/lint/build 全绿（隔离副本红→绿） |
 | `a1bb686b` / `b8788017` | DOC-144 / TOC-UP-016 | 档案页保存/删除在途锁与禁用、删除编辑中档案重置编辑态、列表请求序号 | parent-h5 264 tests + tsc/lint/build 全绿（隔离副本红→绿） |
+| `8c59d74f` / 本次 docs | DOC-148 / TOC-UP-017 | 设备页解绑在途锁/解绑中状态/清旧错误、设备列表请求序号 | parent-h5 266 tests + tsc/lint/build 全绿（隔离副本红→绿） |
 | `570818a9` / `750143e6` | DOC-145 / TEST-ISO-001 | 4 个 shell 单测固定 `/tmp` 写入改 mktemp+trap | 17/17 shell 套件原样通过，固定 `/tmp` 路径 ABSENT |
 | `b5cfcc45` / `8f2230d4` | DOC-146 / COMP-AUDIT-001 | 删除权定时清理任务核对 + AI 生成内容标识现状核对；更正过时注释/审计文案 | 后端 2633 tests 通过；design/07 §5/§9 核对记录更新 |
 | 本报告 | DOC-147 / COMM-READY-001 | 商用准备全项目评估/基线/计划 | 见 §二、§三 |
@@ -202,7 +204,7 @@
 1. **负责人/法务**：确认企业主体与合规启动排期（等保/算法备案/App 备案/法务审定）；对 AI 生成标识、ToC 告知/预警/非诊断口径、数据留存口径给出书面决策（红线 #7）。
 2. **负责人/运维**：批准生产复建方案与密钥回补；处理 `deploy_dbbackups` 遗留卷（设置 `BACKUP_VOLUME=mindsafe_dbbackups`）；确定云安全组/WAF/主机加固与备份恢复演练安排；提供短信/企微/告警凭据并确认 COMP-008 加密启用决策。
 3. **硬件**：提供 ESP32-S3 板卡并安排真机联调；审批 `report/online` 信任边界修复方案与固件 mode 规格。
-4. **工程（可并行，待授权后）**：在 CI/隔离 PostgreSQL 环境执行真实清理演练与全量 CI（含 Docker Build Smoke/Python/IT）；如需推送触发 CI 请负责人批准（本轮不推）；继续在本地清理剩余非阻塞缺陷（如 toC 设备解绑并发防护等）并保持 `mvn`/四端测试/17 shell 套件回归。
+4. **工程（可并行，待授权后）**：在 CI/隔离 PostgreSQL 环境执行真实清理演练与全量 CI（含 Docker Build Smoke/Python/IT）；如需推送触发 CI 请负责人批准（本轮不推）；继续在本地清理剩余非阻塞缺陷（如 toC `toc-assessment` 请求竞态等）并保持 `mvn`/四端测试/17 shell 套件回归。
 5. 上述外部条件满足后，按 `DEPLOY-GUIDE.md` 复建部署并执行生产后置冒烟、E2E、备份恢复演练与发布审批；在发布审批通过前**不得对外宣称已具备正式商用上线条件**。
 
 ---
