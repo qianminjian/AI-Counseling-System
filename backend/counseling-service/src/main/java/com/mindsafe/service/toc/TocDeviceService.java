@@ -10,6 +10,7 @@ import com.mindsafe.domain.mapper.TocChildProfileMapper;
 import com.mindsafe.service.device.DevicePreferenceService;
 import com.mindsafe.service.device.DeviceService;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
 import java.util.List;
@@ -64,6 +65,7 @@ public class TocDeviceService {
     }
 
     /** 家庭解绑（TOC-003 解绑流程）。AD-004：校验设备属于该家庭后才允许解绑。 */
+    @Transactional
     public Map<String, Object> unbind(UUID familyAccountId, String deviceCode, String operator) {
         requireFamilyDevice(familyAccountId, deviceCode);
         Map<String, Object> result = deviceService.unbind(deviceCode, operator);

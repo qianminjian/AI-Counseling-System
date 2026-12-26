@@ -117,4 +117,13 @@ class TocDeviceServiceTest {
         assertThat(service.listDevices(familyAccountId)).isEmpty();
         verify(deviceService).listDevices(DeviceBinding.BIND_TYPE_FAMILY, familyAccountId);
     }
+
+    @Test
+    @DisplayName("TOC-UP-031 unbind 声明 @Transactional（解绑 + 偏好清理原子性）")
+    void unbindIsTransactional() throws Exception {
+        org.assertj.core.api.Assertions.assertThat(
+                        TocDeviceService.class.getMethod("unbind", UUID.class, String.class, String.class)
+                                .getAnnotation(org.springframework.transaction.annotation.Transactional.class))
+                .isNotNull();
+    }
 }

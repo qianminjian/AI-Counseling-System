@@ -25,6 +25,7 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -474,9 +475,22 @@ class DeviceServiceTest {
         assertThat(result.get("status")).isEqualTo(Device.STATUS_UNACTIVATED);
         assertThat(result.get("unboundCount")).isEqualTo(1);
         verify(bindingMapper).updateById(any(DeviceBinding.class));
-        verify(deviceMapper).updateById(any(Device.class));
+        // TOC-UP-027：factoryReset 需显式清空 server_url（updateById 默认 NOT_NULL 会跳过 null）
+        verify(deviceMapper).resetFactoryState(eq(deviceId), eq(Device.STATUS_UNACTIVATED), any(Instant.class));
+        verify(deviceMapper, never()).updateById(any(Device.class));
         // P1-1（板块03）：factory-reset 审计走同一 auditOperation 单点
         verify(operationMapper).insert(any(DeviceOperation.class));
+    }
+
+    @Test
+    @DisplayName("TOC-UP-031 unbind/factoryReset 声明 @Transactional（多次写原子性）")
+    void deviceWritesAreTransactional() throws Exception {
+        assertThat(DeviceService.class.getMethod("unbind", String.class, String.class)
+                .getAnnotation(org.springframework.transaction.annotation.Transactional.class))
+                .isNotNull();
+        assertThat(DeviceService.class.getMethod("factoryReset", String.class, String.class)
+                .getAnnotation(org.springframework.transaction.annotation.Transactional.class))
+                .isNotNull();
     }
 
     private static String sha256(String input) {

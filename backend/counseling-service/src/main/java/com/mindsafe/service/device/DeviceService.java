@@ -285,6 +285,7 @@ public class DeviceService {
     }
 
     /** 解绑：绑定置 UNBOUND，设备回 ONLINE_UNBOUND（P1-1 收敛：解绑写审计与 factoryReset 同单点）。 */
+    @Transactional
     public Map<String, Object> unbind(String deviceCode, String operator) {
         Device device = requireDevice(deviceCode);
         Instant now = Instant.now();
@@ -408,17 +409,14 @@ public class DeviceService {
     }
 
     /** 恢复出厂（CFG-008 M13，AC-84-19）：解绑全部绑定 + 设备状态回 UNACTIVATED。 */
+    @Transactional
     public Map<String, Object> factoryReset(String deviceCode, String operator) {
         Device device = requireDevice(deviceCode);
         Instant now = Instant.now();
         int unbound = unbindAllBindings(device.getDeviceId(), now);
         auditOperation(deviceCode, "factory-reset", operator, "解绑" + unbound + "个绑定 + 状态回 UNACTIVATED");
-        Device deviceUpdate = new Device();
-        deviceUpdate.setDeviceId(device.getDeviceId());
-        deviceUpdate.setStatus(Device.STATUS_UNACTIVATED);
-        deviceUpdate.setServerUrl(null);
-        deviceUpdate.setUpdatedAt(now);
-        deviceMapper.updateById(deviceUpdate);
+        // TOC-UP-027：显式 SET server_url = NULL（updateById 默认 NOT_NULL 会跳过 null，导致旧地址残留）
+        deviceMapper.resetFactoryState(device.getDeviceId(), Device.STATUS_UNACTIVATED, now);
 
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("deviceCode", deviceCode);
