@@ -110,6 +110,20 @@ class TocFamilyServiceTest {
     }
 
     @Test
+    @DisplayName("TOC-UP-026 update：小数年龄与溢出整数拒绝（不截断/回绕成合法年龄）")
+    void updateRejectsFractionalAndOverflowAge() {
+        TocChildProfile p = ownedProfile();
+        when(profileMapper.selectById(p.getProfileId())).thenReturn(p);
+        assertThatThrownBy(() -> service.updateProfile(accountId, p.getProfileId(), Map.of("age", 5.9)))
+                .isInstanceOf(BizException.class)
+                .hasMessageContaining("年龄格式");
+        assertThatThrownBy(() -> service.updateProfile(accountId, p.getProfileId(), Map.of("age", 4294967297L)))
+                .isInstanceOf(BizException.class)
+                .hasMessageContaining("1-18");
+        verify(profileMapper, never()).updateProfileFields(any(), any(), any(), any(), any(), any(), any());
+    }
+
+    @Test
     @DisplayName("create：创建成功并归属当前账号")
     void createOk() {
         TocChildProfile p = service.createProfile(accountId,

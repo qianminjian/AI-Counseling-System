@@ -121,17 +121,54 @@ public class TocFamilyService {
             return null;
         }
         if (value instanceof Number number) {
-            return number.intValue();
+            // TOC-UP-026：拒绝小数截断与超 int 范围回绕（如 5.9 原被截为 5、4294967297 回绕为 1）
+            if (number instanceof Double || number instanceof Float) {
+                double d = number.doubleValue();
+                if (Double.isNaN(d) || Double.isInfinite(d) || d != Math.rint(d)) {
+                    throw new BizException(ErrorCode.PARAM_INVALID, "年龄格式不正确");
+                }
+                if (d < Integer.MIN_VALUE || d > Integer.MAX_VALUE) {
+                    throw new BizException(ErrorCode.PARAM_INVALID, "年龄需在 1-18 之间");
+                }
+                return requireAgeRange((int) d);
+            }
+            if (number instanceof java.math.BigDecimal decimal) {
+                if (decimal.stripTrailingZeros().scale() > 0) {
+                    throw new BizException(ErrorCode.PARAM_INVALID, "年龄格式不正确");
+                }
+                try {
+                    return requireAgeRange(decimal.intValueExact());
+                } catch (ArithmeticException e) {
+                    throw new BizException(ErrorCode.PARAM_INVALID, "年龄需在 1-18 之间");
+                }
+            }
+            if (number instanceof java.math.BigInteger integer) {
+                try {
+                    return requireAgeRange(integer.intValueExact());
+                } catch (ArithmeticException e) {
+                    throw new BizException(ErrorCode.PARAM_INVALID, "年龄需在 1-18 之间");
+                }
+            }
+            long l = number.longValue();
+            if (l < Integer.MIN_VALUE || l > Integer.MAX_VALUE) {
+                throw new BizException(ErrorCode.PARAM_INVALID, "年龄需在 1-18 之间");
+            }
+            return requireAgeRange((int) l);
         }
         String text = String.valueOf(value).trim();
         if (text.isEmpty()) {
             return null;
         }
         try {
-            return Integer.parseInt(text);
+            return requireAgeRange(Integer.parseInt(text));
         } catch (NumberFormatException e) {
             throw new BizException(ErrorCode.PARAM_INVALID, "年龄格式不正确");
         }
+    }
+
+    private static Integer requireAgeRange(int age) {
+        validateAge(age);
+        return age;
     }
 
     private static String normalizeGender(String raw) {
