@@ -15,11 +15,13 @@ import org.springframework.context.EnvironmentAware;
 import org.springframework.core.env.Environment;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.data.redis.core.script.DefaultRedisScript;
 import org.springframework.stereotype.Service;
 
 import java.time.Duration;
 import java.time.Instant;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
@@ -48,6 +50,14 @@ public class TocAuthService implements EnvironmentAware, LoginRateLimiter {
 
     /** 同一验证码最多校验失败次数（发布就绪加固：防 6 位验证码爆破） */
     private static final int MAX_CODE_ATTEMPTS = 5;
+
+    /**
+     * TOC-UP-033：验证码一次性原子消费脚本——仅当当前存储值与校验值一致时 DEL，
+     * 防并发重放同一验证码，也避免无条件 DEL 误删并发生成的新验证码。
+     */
+    private static final DefaultRedisScript<Long> CONSUME_CODE_SCRIPT = new DefaultRedisScript<>(
+            "if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) else return 0 end",
+            Long.class);
 
     private static final String PHONE_REGEX = "^1\\d{10}$";
 
@@ -242,7 +252,10 @@ public class TocAuthService implements EnvironmentAware, LoginRateLimiter {
             }
             throw new BizException(ErrorCode.PARAM_INVALID, "验证码错误或已过期");
         }
-        redisTemplate.delete(codeKey);
+        Long consumed = redisTemplate.execute(CONSUME_CODE_SCRIPT, List.of(codeKey), expected);
+        if (consumed == null || consumed != 1L) {
+            throw new BizException(ErrorCode.PARAM_INVALID, "验证码错误或已过期");
+        }
         redisTemplate.delete(attemptsKey);
     }
 

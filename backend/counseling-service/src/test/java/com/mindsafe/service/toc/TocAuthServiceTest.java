@@ -18,6 +18,7 @@ import java.time.Duration;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
@@ -49,6 +50,8 @@ class TocAuthServiceTest {
         when(redisTemplate.opsForValue()).thenReturn(valueOps);
         // 默认模拟冷却键可成功抢占；冷却/并发用例单独覆盖为 false
         when(valueOps.setIfAbsent(anyString(), anyString(), any(Duration.class))).thenReturn(true);
+        // 默认模拟验证码原子消费成功（Lua compare-and-delete 返回 1）；并发重放用例单独覆盖为 0
+        when(redisTemplate.execute(any(), anyList(), any(Object[].class))).thenReturn(1L);
         encService = mock(FieldEncryptionService.class);
         when(encService.encrypt(anyString())).thenAnswer(i -> i.getArgument(0)); // 透传（测试环境 encryption disabled）
         when(encService.decrypt(anyString())).thenAnswer(i -> i.getArgument(0));
@@ -234,6 +237,23 @@ class TocAuthServiceTest {
         assertThatThrownBy(() -> service.register("13800138000", "123456"))
                 .isInstanceOf(BizException.class)
                 .hasMessageContaining("已注册");
+    }
+
+    @Test
+    @DisplayName("TOC-UP-033 验证码校验成功后原子消费：并发重放仅首个请求成功，落败请求不查询账号")
+    void verifyCodeConcurrentReplayRejected() {
+        when(valueOps.get("toccode:13800138000")).thenReturn("123456");
+        when(redisTemplate.execute(any(), anyList(), any(Object[].class))).thenReturn(0L);
+        TocFamilyAccount existing = new TocFamilyAccount();
+        existing.setPhone("13800138000");
+        existing.setStatus(TocFamilyAccount.STATUS_ACTIVE);
+        when(accountMapper.selectOne(any())).thenReturn(existing);
+
+        assertThatThrownBy(() -> service.login("13800138000", "123456"))
+                .isInstanceOf(BizException.class)
+                .hasMessageContaining("验证码错误或已过期");
+        verify(accountMapper, never()).selectOne(any());
+        verify(redisTemplate, never()).delete("toccode:13800138000");
     }
 
     @Test
