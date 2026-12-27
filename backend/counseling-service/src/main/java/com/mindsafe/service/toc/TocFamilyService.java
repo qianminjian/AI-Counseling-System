@@ -91,8 +91,13 @@ public class TocFamilyService {
         }
         profile.setUpdatedAt(Instant.now());
         // TOC-UP-015：显式 SET 允许清空可选字段（updateById 默认 NOT_NULL 会跳过 null）
-        profileMapper.updateProfileFields(profile.getProfileId(), familyAccountId, profile.getNickname(),
-                profile.getAge(), profile.getGender(), profile.getInterests(), profile.getUpdatedAt());
+        int updated = profileMapper.updateProfileFields(profile.getProfileId(), familyAccountId,
+                profile.getNickname(), profile.getAge(), profile.getGender(), profile.getInterests(),
+                profile.getUpdatedAt());
+        // TOC-UP-034：读取后档案被并发删除时更新影响 0 行，直接报不存在并跳过影子身份重建（防孤儿影子用户/同意记录）
+        if (updated == 0) {
+            throw new BizException(ErrorCode.RESOURCE_NOT_FOUND, "档案不存在或已删除");
+        }
         identityService.ensureForProfile(profile);
         return profile;
     }

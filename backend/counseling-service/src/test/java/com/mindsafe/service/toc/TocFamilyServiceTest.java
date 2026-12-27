@@ -42,6 +42,7 @@ class TocFamilyServiceTest {
         profileMapper = mock(TocChildProfileMapper.class);
         identityService = mock(TocChildIdentityService.class);
         dataEraser = mock(TocDataEraser.class);
+        when(profileMapper.updateProfileFields(any(), any(), any(), any(), any(), any(), any())).thenReturn(1);
         service = new TocFamilyService(profileMapper, identityService, dataEraser);
     }
 
@@ -188,6 +189,20 @@ class TocFamilyServiceTest {
         assertThat(updated.getInterests()).isEqualTo("画画");
         verify(profileMapper).updateProfileFields(eq(p.getProfileId()), eq(accountId), eq("小明"),
                 eq(9), eq("FEMALE"), eq("画画"), any(Instant.class));
+    }
+
+    @Test
+    @DisplayName("TOC-UP-034 update：并发删除导致更新影响 0 行 → 资源不存在且不重建影子身份")
+    void updateConcurrentDeletedProfileRejected() {
+        TocChildProfile p = ownedProfile();
+        when(profileMapper.selectById(p.getProfileId())).thenReturn(p);
+        when(profileMapper.updateProfileFields(any(), any(), any(), any(), any(), any(), any())).thenReturn(0);
+
+        assertThatThrownBy(() -> service.updateProfile(accountId, p.getProfileId(), Map.of("nickname", "新名")))
+                .isInstanceOf(BizException.class)
+                .extracting(e -> ((BizException) e).getErrorCode())
+                .isEqualTo(ErrorCode.RESOURCE_NOT_FOUND);
+        verify(identityService, never()).ensureForProfile(any());
     }
 
     @Test
