@@ -32,11 +32,38 @@ export default function TocLoginPage() {
   const [sendingCode, setSendingCode] = useState(false)
   const sendingCodeRef = useRef(false)
   const authInFlightRef = useRef(false)
+  const mountedRef = useRef(true)
+  const latestPhoneRef = useRef('')
   // F-11（doing/98）：倒计时 interval 挂 ref，卸载时清理（原局部变量 timer 泄漏 → 卸载后仍 setState）
   const cooldownTimerRef = useRef<ReturnType<typeof setInterval> | null>(null)
-  useEffect(() => () => {
-    if (cooldownTimerRef.current) clearInterval(cooldownTimerRef.current)
+  useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+      if (cooldownTimerRef.current) {
+        clearInterval(cooldownTimerRef.current)
+        cooldownTimerRef.current = null
+      }
+    }
   }, [])
+
+  const clearCooldown = () => {
+    if (cooldownTimerRef.current) {
+      clearInterval(cooldownTimerRef.current)
+      cooldownTimerRef.current = null
+    }
+    setCooldown(0)
+  }
+
+  const handlePhoneInput = (e: unknown) => {
+    const value = inputValue(e)
+    if (value === latestPhoneRef.current) return
+    latestPhoneRef.current = value
+    setPhone(value)
+    // TOC-UP-045：切换手机号后旧号码的回显验证码与倒计时不再适用，清理并允许为新号码重新获取
+    setEchoCode('')
+    clearCooldown()
+  }
 
   const handleSendCode = async () => {
     // 请求在途锁定：防止快速重复点击重复发送验证码/创建多个倒计时定时器
@@ -49,8 +76,13 @@ export default function TocLoginPage() {
     }
     sendingCodeRef.current = true
     setSendingCode(true)
+    const requestedPhone = phone.trim()
+    // TOC-UP-045：响应迟到时若已切换手机号或页面已卸载，视为过期响应，不污染当前表单状态
+    const isCurrentRequest = () =>
+      mountedRef.current && latestPhoneRef.current.trim() === requestedPhone
     try {
-      const result = await sendTocCode(phone.trim())
+      const result = await sendTocCode(requestedPhone)
+      if (!isCurrentRequest()) return
       setEchoCode(result.code ?? '')
       setCooldown(60)
       if (cooldownTimerRef.current) clearInterval(cooldownTimerRef.current)
@@ -64,10 +96,12 @@ export default function TocLoginPage() {
         })
       }, 1000)
     } catch (e) {
-      setError(e instanceof Error ? e.message : '发送失败')
+      if (isCurrentRequest()) {
+        setError(e instanceof Error ? e.message : '发送失败')
+      }
     } finally {
       sendingCodeRef.current = false
-      setSendingCode(false)
+      if (mountedRef.current) setSendingCode(false)
     }
   }
 
@@ -114,7 +148,7 @@ export default function TocLoginPage() {
           maxlength={11}
           placeholder='请输入手机号'
           value={phone}
-          onInput={(e) => setPhone(inputValue(e))}
+          onInput={handlePhoneInput}
         />
         <View className='toc-login__row'>
           <Input

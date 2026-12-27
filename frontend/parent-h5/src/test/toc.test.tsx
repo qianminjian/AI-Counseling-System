@@ -144,6 +144,55 @@ describe('toC 登录页（TOC-001）', () => {
     expect(mockNavigate).toHaveBeenCalledTimes(1)
   })
 
+  it('TOC-UP-045 发送验证码在途修改手机号：旧手机号迟到响应不回显验证码也不启动倒计时', async () => {
+    let resolveSend!: (value: { phone: string; expiresInSeconds: number; code: string }) => void
+    mockSendCode.mockImplementationOnce(() => new Promise<{ phone: string; expiresInSeconds: number; code: string }>((resolve) => { resolveSend = resolve }))
+    render(<TocLoginPage />)
+    const phoneInput = screen.getByPlaceholderText('请输入手机号')
+    fireEvent.input(phoneInput, { target: { value: '13800138000' } })
+    fireEvent.click(screen.getByText('获取验证码'))
+    fireEvent.input(phoneInput, { target: { value: '13900000000' } })
+    await act(async () => {
+      resolveSend({ phone: '138****8000', expiresInSeconds: 300, code: '123456' })
+      await Promise.resolve()
+    })
+    expect(screen.queryByText(/演示环境验证码/)).not.toBeInTheDocument()
+    expect(screen.queryByText('60s')).not.toBeInTheDocument()
+    expect(screen.getByText('获取验证码')).toBeInTheDocument()
+  })
+
+  it('TOC-UP-045 验证码回显后修改手机号：清空旧验证码回显与倒计时，可立即为新手机号获取', async () => {
+    render(<TocLoginPage />)
+    const phoneInput = screen.getByPlaceholderText('请输入手机号')
+    fireEvent.input(phoneInput, { target: { value: '13800138000' } })
+    fireEvent.click(screen.getByText('获取验证码'))
+    expect(await screen.findByText(/演示环境验证码：123456/)).toBeInTheDocument()
+    expect(screen.getByText('60s')).toBeInTheDocument()
+    fireEvent.input(phoneInput, { target: { value: '13900000000' } })
+    expect(screen.queryByText(/演示环境验证码/)).not.toBeInTheDocument()
+    expect(screen.queryByText('60s')).not.toBeInTheDocument()
+    expect(screen.getByText('获取验证码')).toBeInTheDocument()
+  })
+
+  it('TOC-UP-045 页面卸载后迟到的验证码响应不再启动倒计时', async () => {
+    vi.useFakeTimers()
+    try {
+      let resolveSend!: (value: { phone: string; expiresInSeconds: number; code: string }) => void
+      mockSendCode.mockImplementationOnce(() => new Promise<{ phone: string; expiresInSeconds: number; code: string }>((resolve) => { resolveSend = resolve }))
+      const { unmount } = render(<TocLoginPage />)
+      fireEvent.input(screen.getByPlaceholderText('请输入手机号'), { target: { value: '13800138000' } })
+      fireEvent.click(screen.getByText('获取验证码'))
+      unmount()
+      await act(async () => {
+        resolveSend({ phone: '138****8000', expiresInSeconds: 300, code: '123456' })
+        await Promise.resolve()
+      })
+      expect(vi.getTimerCount()).toBe(0)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('登录请求在途时点击注册不会并发发起注册请求', async () => {
     let resolveLogin!: (value: { token: string; refreshToken?: string; familyAccountId: string; phone: string; displayName: string }) => void
     mockLogin.mockImplementationOnce(() => new Promise<{ token: string; refreshToken?: string; familyAccountId: string; phone: string; displayName: string }>((resolve) => { resolveLogin = resolve }))
