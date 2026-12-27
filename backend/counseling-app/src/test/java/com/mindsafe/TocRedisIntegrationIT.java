@@ -155,6 +155,25 @@ class TocRedisIntegrationIT extends AbstractIntegrationTest {
     }
 
     @Test
+    @DisplayName("TOC-UP-043 真实 Redis：限流 INCR+EXPIRE Lua 原子，超 10 次每分钟拒绝且计数键有 TTL")
+    void rateLimitAtomicTtlOnRealRedis() {
+        BizException last = null;
+        for (int i = 0; i < 11; i++) {
+            try {
+                service.sendCode(phone);
+            } catch (BizException e) {
+                last = e;
+            }
+        }
+        assertThat(last).isNotNull();
+        assertThat(last.getMessage()).contains("操作过于频繁");
+        assertThat(redisTemplate.hasKey("ratelimit:toc:auth:" + phone)).isTrue();
+        Long ttl = redisTemplate.getExpire("ratelimit:toc:auth:" + phone, TimeUnit.SECONDS);
+        assertThat(ttl).isBetween(1L, 60L);
+        verify(smsService, times(1)).sendVerificationCode(anyString(), anyString(), anyString());
+    }
+
+    @Test
     @DisplayName("TOC-UP-028 真实 Redis：并发发送验证码仅一次触达短信，其余被 60s 冷却拒绝")
     void sendCodeConcurrentOnlyOneSmsOnRealRedis() throws Exception {
         ExecutorService pool = Executors.newFixedThreadPool(2);

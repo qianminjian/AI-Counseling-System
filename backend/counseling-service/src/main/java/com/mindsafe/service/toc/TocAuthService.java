@@ -25,7 +25,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
-import java.util.concurrent.TimeUnit;
 
 /**
  * toC 家庭账号服务（doing/85 TOC-001，toC-AC-1）
@@ -57,6 +56,16 @@ public class TocAuthService implements EnvironmentAware, LoginRateLimiter {
      */
     private static final DefaultRedisScript<Long> CONSUME_CODE_SCRIPT = new DefaultRedisScript<>(
             "if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) else return 0 end",
+            Long.class);
+
+    /**
+     * TOC-UP-043：速率限制单次 Lua 原子 INCR + 首次 EXPIRE，避免非原子 INCR/EXPIRE 之间
+     * 异常或进程中断导致计数键无 TTL 永久锁定同一手机号。
+     */
+    private static final DefaultRedisScript<Long> RATE_LIMIT_SCRIPT = new DefaultRedisScript<>(
+            "local c = redis.call('incr', KEYS[1]) "
+                    + "if c == 1 then redis.call('expire', KEYS[1], ARGV[1]) end "
+                    + "return c",
             Long.class);
 
     private static final String PHONE_REGEX = "^1\\d{10}$";
@@ -293,10 +302,7 @@ public class TocAuthService implements EnvironmentAware, LoginRateLimiter {
             throw new BizException(ErrorCode.PARAM_INVALID, "手机号格式非法");
         }
         String key = RATE_KEY_PREFIX + phone;
-        Long count = redisTemplate.opsForValue().increment(key);
-        if (count == 1) {
-            redisTemplate.expire(key, RATE_WINDOW.toSeconds(), TimeUnit.SECONDS);
-        }
+        Long count = redisTemplate.execute(RATE_LIMIT_SCRIPT, List.of(key), String.valueOf(RATE_WINDOW.toSeconds()));
         if (count != null && count > RATE_MAX_ATTEMPTS) {
             throw new BizException(ErrorCode.PARAM_INVALID, "操作过于频繁，请稍后再试");
         }

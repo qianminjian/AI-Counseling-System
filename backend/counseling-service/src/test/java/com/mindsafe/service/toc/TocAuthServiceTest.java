@@ -257,6 +257,19 @@ class TocAuthServiceTest {
     }
 
     @Test
+    @DisplayName("TOC-UP-043 速率限制使用 Lua 原子 INCR+EXPIRE，超限拒绝且不依赖非原子 increment/expire")
+    void rateLimitUsesAtomicScript() {
+        when(redisTemplate.execute(any(), anyList(), any(Object[].class))).thenReturn(11L);
+
+        assertThatThrownBy(() -> service.sendCode("13800138000"))
+                .isInstanceOf(BizException.class)
+                .hasMessageContaining("操作过于频繁");
+        verify(valueOps, never()).increment(anyString());
+        verify(redisTemplate, never()).expire(anyString(), org.mockito.ArgumentMatchers.anyLong(),
+                any(java.util.concurrent.TimeUnit.class));
+    }
+
+    @Test
     @DisplayName("login：禁用账号拒绝")
     void loginDisabled() {
         when(valueOps.get("toccode:13800138000")).thenReturn("123456");
