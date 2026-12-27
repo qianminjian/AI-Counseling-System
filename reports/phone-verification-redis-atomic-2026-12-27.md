@@ -1,7 +1,7 @@
 # toB 手机验证码服务并发原子性加固与真实 Redis 复核（2026-12-27，DOC-191 / TOC-049）
 
 > 任务来源：负责人「继续推进商用准备中可在本地完成的事项」（P1-5 持续本地代码审查修复）。补齐此前 `reports/toc-auth-rate-limit-atomic-2026-12-27.md` 明确登记「未修改 toB `PhoneVerificationService`」的同类并发缺口。
-> 范围：`backend/counseling-service/src/main/java/com/mindsafe/service/sms/PhoneVerificationService.java`、`PhoneVerificationServiceTest.java`；新增 `backend/counseling-app/src/test/java/com/mindsafe/PhoneVerificationRedisIT.java`；**无 schema/API 路径变更**；未推送/部署/发布。
+> 范围：`backend/counseling-service/src/main/java/com/mindsafe/service/sms/PhoneVerificationService.java`、`PhoneVerificationServiceTest.java`；新增 `backend/counseling-app/src/test/java/com/mindsafe/PhoneVerificationRedisIT.java`；**无 schema/API 路径变更**；修复阶段未推送/部署/发布（2026-12-27 负责人批准后已推送 `origin/main` 并部署生产 + 生产并发定向验证通过，见 DOC-192 `reports/production-deploy-sms-atomic-2026-12-27.md`）。
 
 ## 一、缺陷与证据（修复前）
 
