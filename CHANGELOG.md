@@ -1,6 +1,7 @@
 ## 变更记录
 
 ### 代码与测试
+- test(toc): 2026-12-27 真实 Redis 集成复核（TOC-INT-002，DOC-181）：新增 `TocRedisIntegrationIT` 3 例（TOC-UP-028 冷却键原子抢占/失败释放、并发发送仅一次短信；TOC-UP-033 同一验证码并发登录仅一次成功且 Lua 消费后键清除）；本地隔离 PG15 + 远程临时隔离 redis:7-alpine 容器（127.0.0.1 随机端口 + SSH 隧道）实跑 3/3 passed；未改生产代码；本地提交未推送
 - fix(toc): 2026-12-27 会话观察合并乐观版本更新（TOC-UP-040，DOC-179）：`StudentProfileMapper.updateTocObservationFields` 显式 CAST jsonb + WHERE version=expectedVersion；合并冲突时重读重试最多3次，避免并发会话结束回写画像丢失观察；隔离副本红 5 failures → 单测 7 passed、真实 PG 集成 6/6、后端全量 2650 tests 0 failures；无 schema/API 变更；本地提交未推送
 - fix(toc): 2026-12-27 设备偏好保存与解绑并发防残留（TOC-UP-041，DOC-180）：`TocDeviceService.setPreferences` 写入前后校验家庭归属，期间被解绑则清理偏好并拒绝；`TocPreferenceController.set` 委托；隔离副本红→绿，定向 21 passed、后端全量 2650 tests、PG 集成 6/6；无 schema/API 变更；本地提交未推送
 - feat(ops): 2026-12-27 异机加密备份与定期恢复演练（OPS-BACKUP-001 / DOC-178）：新增 `scripts/offsite-backup.sh`（SSH 拉取最新已验证 DB dump + ENCRYPTION_* 配置，GPG AES-256 流式加密/不落盘明文，SHA-256 校验，Keychain 口令，保留 14 份）、`scripts/offsite-restore-drill.sh`（远端 `--network none` pgvector/pg16 隔离恢复并校验 Flyway=50 与计数）及 launchd 模板；本机每日 03:20 备份、每月 1 日 04:30 演练已加载并实测 exit 0；首次加密备份 `mindsafe_20261227_101750.dump.gpg` 与密钥配置备份已生成，恢复演练 PASS
@@ -42,6 +43,7 @@
 - feat(test): TEST-006 前后端契约测试三层防线（DOC-058）：L1 ContractOpenApiIT（端点全量入 OpenAPI，5 断言）+ L2 gen-openapi-snapshot.sh（快照 123 paths/93 schemas 入库）+ L3 前端契约测试（schemaValidator 22 + apiContract 26 用例）；修复 MoodCheckResult 契约漂移（effect→toolId/preMood/postMood/delta/level/needsAttention 对齐后端）
 
 ### 文档
+- docs(toc): 2026-12-27 记录真实 Redis 集成复核报告（TOC-INT-002 / DOC-181，`reports/toc-redis-integration-2026-12-27.md`）并同步 BEACON/TASK-TRACKER/design/05 与 readiness 报告
 - docs(toc): 2026-12-27 记录 TOC-UP-040/041 修复报告并同步 BEACON/TASK-TRACKER/design/05/08/12 与 readiness 报告（`reports/toc-observation-optimistic-merge-2026-12-27.md`、`reports/toc-preference-save-unbind-race-2026-12-27.md`）
 - docs(ops): 2026-12-27 异机加密备份与恢复演练记录（OPS-BACKUP-001 / DOC-178，`reports/offsite-encrypted-backup-2026-12-27.md`）：备份/演练结果、使用与灾备恢复命令、launchd/Keychain/TCC 路径调整与限制；更新 OPS-REL-001 异地备份状态
 - docs(ops): 2026-12-27 正式发布技术实施/密钥治理/生产运维记录（OPS-REL-001 / DOC-176）：全量四端路由+安全头、字段加密启用与回填（后清库归零）、数据库换新（50 Flyway 迁移、无 UAT 残留）、SSH 低风险加固、UAT PASS=64；云安全组/WAF/异地备份等剩余项记录
