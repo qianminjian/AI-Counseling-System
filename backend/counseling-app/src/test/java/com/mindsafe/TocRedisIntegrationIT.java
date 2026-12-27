@@ -56,6 +56,7 @@ class TocRedisIntegrationIT extends AbstractIntegrationTest {
         accountMapper = mock(TocFamilyAccountMapper.class);
         encryptionService = mock(FieldEncryptionService.class);
         when(encryptionService.encrypt(anyString())).thenAnswer(i -> i.getArgument(0));
+        when(encryptionService.encryptDeterministic(anyString())).thenAnswer(i -> i.getArgument(0));
         when(encryptionService.decrypt(anyString())).thenAnswer(i -> i.getArgument(0));
         smsService = mock(SmsService.class);
         when(smsService.sendVerificationCode(anyString(), anyString(), anyString())).thenReturn(true);

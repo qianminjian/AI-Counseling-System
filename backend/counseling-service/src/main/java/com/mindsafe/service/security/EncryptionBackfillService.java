@@ -75,12 +75,19 @@ public class EncryptionBackfillService {
             }
             for (T row : rows) {
                 String value = field.valueGetter().apply(row);
-                if (value == null || encryptionService.isEncrypted(value)) {
+                if (value == null) {
+                    continue;
+                }
+                // TOC-UP-044：确定性字段（手机号等唯一检索键）回填/归一化为当前版本确定性密文
+                String target = field.deterministic()
+                        ? deterministicTarget(field, value)
+                        : (encryptionService.isEncrypted(value) ? null : encryptionService.encrypt(value));
+                if (target == null || target.equals(value)) {
                     continue;
                 }
                 UUID id = field.idGetter().apply(row);
                 try {
-                    field.valueUpdater().accept(id, encryptionService.encrypt(value));
+                    field.valueUpdater().accept(id, target);
                     processed++;
                 } catch (Exception e) {
                     log.error("存量明文回填失败（跳过该行继续）: table={}, id={}", field.tableName(), id, e);
@@ -92,5 +99,23 @@ public class EncryptionBackfillService {
             cursor = field.idGetter().apply(rows.get(rows.size() - 1));
         }
         return processed;
+    }
+
+    /**
+     * TOC-UP-044：确定性字段目标值归一化。
+     * 明文 → 确定性密文；历史随机 IV 密文（v{n}:）或旧密钥版本确定性密文 → 当前版本确定性密文；
+     * 无法解密的旧密文返回 null 保持原样（不覆盖，避免数据损坏）。当前版本确定性密文与目标相等 → 幂等跳过。
+     */
+    private <T> String deterministicTarget(BackfillableField<T> field, String value) {
+        if (!encryptionService.isEncrypted(value)) {
+            return encryptionService.encryptDeterministic(value);
+        }
+        String plaintext = encryptionService.decrypt(value);
+        if (encryptionService.isDecryptFailure(plaintext)) {
+            log.warn("确定性字段旧密文无法解密，保持原样: table={}, column={}",
+                    field.tableName(), field.columnName());
+            return null;
+        }
+        return encryptionService.encryptDeterministic(plaintext);
     }
 }

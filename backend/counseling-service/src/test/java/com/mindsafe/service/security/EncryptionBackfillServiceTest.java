@@ -20,10 +20,13 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
+import org.mockito.ArgumentCaptor;
+
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -112,8 +115,55 @@ class EncryptionBackfillServiceTest {
                 c.getSessionId().equals(s1)));
         verify(teacherNoteMapper).updateById(org.mockito.ArgumentMatchers.argThat((TeacherNote t) ->
                 t.getNoteId().equals(n1)));
-        verify(tocFamilyAccountMapper).updateById(org.mockito.ArgumentMatchers.argThat((TocFamilyAccount f) ->
-                f.getFamilyAccountId().equals(f1)));
+        ArgumentCaptor<TocFamilyAccount> phoneCaptor = ArgumentCaptor.forClass(TocFamilyAccount.class);
+        verify(tocFamilyAccountMapper).updateById(phoneCaptor.capture());
+        TocFamilyAccount backfilled = phoneCaptor.getValue();
+        assertThat(backfilled.getFamilyAccountId()).isEqualTo(f1);
+        // TOC-UP-044：toC 手机号回填为确定性密文（等值可查 + 唯一约束可用）
+        assertThat(backfilled.getPhone()).startsWith("v1d:");
+        assertThat(encryptionService.decrypt(backfilled.getPhone())).isEqualTo("13900000001");
+        assertThat(backfilled.getPhone()).isEqualTo(encryptionService.encryptDeterministic("13900000001"));
+    }
+
+    @Test
+    @DisplayName("TOC-UP-044：历史随机 IV 手机号密文归一化为确定性密文；已是确定性密文则幂等跳过")
+    void backfillDeterministicPhone_normalizesLegacyRandomCipherAndSkipsIdempotently() {
+        UUID f1 = UUID.randomUUID();
+        String phone = "13900000002";
+        String legacyRandom = encryptionService.encrypt(phone);
+        assertThat(legacyRandom).startsWith("v1:").isNotEqualTo(encryptionService.encryptDeterministic(phone));
+        when(tocFamilyAccountMapper.selectList(any())).thenReturn(List.of(account(f1, legacyRandom)));
+        when(tocFamilyAccountMapper.updateById(any(TocFamilyAccount.class))).thenReturn(1);
+
+        var first = backfillService.backfillAll();
+
+        assertThat(first.counts().get("toc_family_accounts")).isEqualTo(1L);
+        ArgumentCaptor<TocFamilyAccount> captor = ArgumentCaptor.forClass(TocFamilyAccount.class);
+        verify(tocFamilyAccountMapper).updateById(captor.capture());
+        String normalized = captor.getValue().getPhone();
+        assertThat(normalized).startsWith("v1d:");
+        assertThat(normalized).isNotEqualTo(legacyRandom);
+        assertThat(normalized).isEqualTo(encryptionService.encryptDeterministic(phone));
+        assertThat(encryptionService.decrypt(normalized)).isEqualTo(phone);
+
+        // 再次启动：已为当前版本确定性密文 → 跳过（幂等，不重复写）
+        when(tocFamilyAccountMapper.selectList(any())).thenReturn(List.of(account(f1, normalized)));
+        var second = backfillService.backfillAll();
+
+        assertThat(second.counts().get("toc_family_accounts")).isZero();
+        verify(tocFamilyAccountMapper, times(1)).updateById(any(TocFamilyAccount.class));
+    }
+
+    @Test
+    @DisplayName("TOC-UP-044：无法解密的旧手机号密文保持原样（不覆盖损坏数据）")
+    void backfillDeterministicPhone_keepsUndecryptableValue() {
+        UUID f1 = UUID.randomUUID();
+        when(tocFamilyAccountMapper.selectList(any())).thenReturn(List.of(account(f1, "v1:!!not-base64!!")));
+
+        var report = backfillService.backfillAll();
+
+        assertThat(report.counts().get("toc_family_accounts")).isZero();
+        verify(tocFamilyAccountMapper, never()).updateById(any(TocFamilyAccount.class));
     }
 
     @Test

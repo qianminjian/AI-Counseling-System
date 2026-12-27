@@ -7,10 +7,12 @@ import org.springframework.core.env.Environment;
 import org.springframework.stereotype.Service;
 
 import javax.crypto.Cipher;
+import javax.crypto.Mac;
 import javax.crypto.spec.GCMParameterSpec;
 import javax.crypto.spec.SecretKeySpec;
 import java.nio.charset.StandardCharsets;
 import java.security.SecureRandom;
+import java.util.Arrays;
 import java.util.Base64;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -35,6 +37,13 @@ public class FieldEncryptionService {
     private static final int GCM_IV_LENGTH = 12;   // 96 bits
     private static final int GCM_TAG_LENGTH = 128; // 128 bits auth tag
     private static final SecureRandom SECURE_RANDOM = new SecureRandom();
+    /** 确定性密文标记：v{version}d:<base64>，格式见 encryptDeterministic（TOC-UP-044） */
+    private static final String DETERMINISTIC_MARKER = "d";
+    /** 确定性 IV 派生域分隔前缀（避免与其它用途的 HMAC 输出混用） */
+    private static final String DETERMINISTIC_IV_DOMAIN = "mindsafe:field-encryption:deterministic-iv:v1:";
+    /** 解密失败占位（密钥版本缺失/密文损坏） */
+    private static final String ENCRYPTED_PLACEHOLDER = "[ENCRYPTED]";
+    private static final String DECRYPT_ERROR_PLACEHOLDER = "[DECRYPT_ERROR]";
 
     /** 当前活跃密钥版本 */
     private final int activeKeyVersion;
@@ -102,22 +111,55 @@ public class FieldEncryptionService {
         try {
             byte[] iv = new byte[GCM_IV_LENGTH];
             SECURE_RANDOM.nextBytes(iv);
-
-            Cipher cipher = Cipher.getInstance(ALGORITHM);
-            cipher.init(Cipher.ENCRYPT_MODE, key, new GCMParameterSpec(GCM_TAG_LENGTH, iv));
-            byte[] ciphertext = cipher.doFinal(plaintext.getBytes(StandardCharsets.UTF_8));
-
-            // iv + ciphertext 拼接后 base64
-            byte[] combined = new byte[iv.length + ciphertext.length];
-            System.arraycopy(iv, 0, combined, 0, iv.length);
-            System.arraycopy(ciphertext, 0, combined, iv.length, ciphertext.length);
-
+            byte[] combined = encryptWithIv(key, iv, plaintext);
             return "v" + activeKeyVersion + ":" + Base64.getEncoder().encodeToString(combined);
         } catch (Exception e) {
             // fail-fast：密钥已配置但加密异常（JCE 异常等），绝不允许敏感字段静默落库明文
             log.error("字段加密失败(fail-fast，拒绝明文降级)", e);
             throw new IllegalStateException("字段加密失败", e);
         }
+    }
+
+    /**
+     * 确定性加密（TOC-UP-044）：用于需要按明文等值检索/唯一约束的字段（如 toC 手机号登录标识）。
+     * <p>
+     * 与 {@link #encrypt(String)} 的随机 IV 不同：IV = HMAC-SHA256(key, 域分隔||明文) 前 12 字节，
+     * 同一密钥版本 + 同一明文恒得相同密文（可等值查询），同一密钥下不同明文 IV 伪随机独立；
+     * 密文格式 {@code v{version}d:<base64(iv+ciphertext+tag)>}，解密与随机密文共用同一格式（IV 随密文存储）。
+     * 注意：等值性仅在当前密钥版本内成立，密钥轮换后由 EncryptionBackfillService 重新归一化。
+     */
+    public String encryptDeterministic(String plaintext) {
+        if (!enabled || plaintext == null || plaintext.isBlank()) return plaintext;
+        SecretKeySpec key = keyRegistry.get(activeKeyVersion);
+        if (key == null) return plaintext; // 降级：未配置密钥时透传
+        try {
+            byte[] iv = deriveDeterministicIv(key, plaintext);
+            byte[] combined = encryptWithIv(key, iv, plaintext);
+            return "v" + activeKeyVersion + DETERMINISTIC_MARKER
+                    + ":" + Base64.getEncoder().encodeToString(combined);
+        } catch (Exception e) {
+            log.error("字段确定性加密失败(fail-fast，拒绝明文降级)", e);
+            throw new IllegalStateException("字段加密失败", e);
+        }
+    }
+
+    private static byte[] deriveDeterministicIv(SecretKeySpec key, String plaintext) throws Exception {
+        Mac mac = Mac.getInstance("HmacSHA256");
+        mac.init(new SecretKeySpec(key.getEncoded(), "HmacSHA256"));
+        mac.update(DETERMINISTIC_IV_DOMAIN.getBytes(StandardCharsets.UTF_8));
+        byte[] digest = mac.doFinal(plaintext.getBytes(StandardCharsets.UTF_8));
+        return Arrays.copyOf(digest, GCM_IV_LENGTH);
+    }
+
+    private static byte[] encryptWithIv(SecretKeySpec key, byte[] iv, String plaintext) throws Exception {
+        Cipher cipher = Cipher.getInstance(ALGORITHM);
+        cipher.init(Cipher.ENCRYPT_MODE, key, new GCMParameterSpec(GCM_TAG_LENGTH, iv));
+        byte[] ciphertext = cipher.doFinal(plaintext.getBytes(StandardCharsets.UTF_8));
+        // iv + ciphertext + tag 拼接（调用方统一 base64）
+        byte[] combined = new byte[iv.length + ciphertext.length];
+        System.arraycopy(iv, 0, combined, 0, iv.length);
+        System.arraycopy(ciphertext, 0, combined, iv.length, ciphertext.length);
+        return combined;
     }
 
     /**
@@ -130,13 +172,15 @@ public class FieldEncryptionService {
 
         try {
             int colonIdx = ciphertext.indexOf(':');
-            int version = Integer.parseInt(ciphertext.substring(1, colonIdx));
+            String prefix = ciphertext.substring(1, colonIdx);
+            boolean deterministic = prefix.endsWith(DETERMINISTIC_MARKER);
+            int version = Integer.parseInt(deterministic ? prefix.substring(0, prefix.length() - 1) : prefix);
             String base64Data = ciphertext.substring(colonIdx + 1);
 
             SecretKeySpec key = keyRegistry.get(version);
             if (key == null) {
                 log.warn("密钥版本不存在: v{}，无法解密", version);
-                return "[ENCRYPTED]";
+                return ENCRYPTED_PLACEHOLDER;
             }
 
             byte[] combined = Base64.getDecoder().decode(base64Data);
@@ -152,7 +196,7 @@ public class FieldEncryptionService {
             return new String(plaintext, StandardCharsets.UTF_8);
         } catch (Exception e) {
             log.error("字段解密失败", e);
-            return "[DECRYPT_ERROR]";
+            return DECRYPT_ERROR_PLACEHOLDER;
         }
     }
 
@@ -161,7 +205,37 @@ public class FieldEncryptionService {
      */
     public boolean isEncrypted(String value) {
         return value != null && value.startsWith("v") && value.contains(":")
-                && value.indexOf(':') < 5; // v999: 最多 4 位版本号
+                && value.indexOf(':') < 5; // v999: / v9d: 最多 4 位版本号（含可选 d 标记）
+    }
+
+    /** 是否为确定性密文格式（v{version}d:...），用于回填归一化/幂等跳过判断。 */
+    public boolean isDeterministicEncrypted(String value) {
+        if (value == null || !value.startsWith("v")) {
+            return false;
+        }
+        int colonIdx = value.indexOf(':');
+        if (colonIdx <= 2 || colonIdx > 4 || colonIdx + 1 >= value.length()) {
+            return false;
+        }
+        String prefix = value.substring(1, colonIdx);
+        if (!prefix.endsWith(DETERMINISTIC_MARKER)) {
+            return false;
+        }
+        String versionPart = prefix.substring(0, prefix.length() - 1);
+        if (versionPart.isEmpty()) {
+            return false;
+        }
+        for (int i = 0; i < versionPart.length(); i++) {
+            if (!Character.isDigit(versionPart.charAt(i))) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /** 判断 decrypt 结果是否为失败占位（避免调用方把占位当明文继续处理/回写）。 */
+    public boolean isDecryptFailure(String value) {
+        return ENCRYPTED_PLACEHOLDER.equals(value) || DECRYPT_ERROR_PLACEHOLDER.equals(value);
     }
 
     /**
@@ -169,10 +243,11 @@ public class FieldEncryptionService {
      */
     public String reEncrypt(String ciphertext) {
         String plaintext = decrypt(ciphertext);
-        if (plaintext.equals("[ENCRYPTED]") || plaintext.equals("[DECRYPT_ERROR]")) {
+        if (isDecryptFailure(plaintext)) {
             return ciphertext; // 无法解密，保持原样
         }
-        return encrypt(plaintext);
+        // 确定性密文字段轮换后仍保持确定性（等值检索语义不丢失）
+        return isDeterministicEncrypted(ciphertext) ? encryptDeterministic(plaintext) : encrypt(plaintext);
     }
 
     private SecretKeySpec buildKey(String base64Key) {

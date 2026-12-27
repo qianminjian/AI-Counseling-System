@@ -63,6 +63,15 @@ class EncryptedFieldRegistryTest {
     }
 
     @Test
+    @DisplayName("TOC-UP-044：仅 toC 手机号字段为确定性加密（等值检索字段）")
+    void tocPhoneIsDeterministic() {
+        assertThat(registry.fields())
+                .filteredOn(f -> f.deterministic())
+                .extracting(f -> f.tableName() + "." + f.columnName())
+                .containsExactly("toc_family_accounts.phone");
+    }
+
+    @Test
     @DisplayName("99-7：BATCH_SIZE 与回填循环分页一致（500）")
     void batchSizeConsistent() {
         assertThat(EncryptedFieldRegistry.BATCH_SIZE).isEqualTo(500);

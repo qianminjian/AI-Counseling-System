@@ -1,9 +1,13 @@
 package com.mindsafe.service.toc;
 
+import com.baomidou.mybatisplus.core.MybatisConfiguration;
+import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import com.mindsafe.common.exception.BizException;
 
 import com.mindsafe.domain.entity.TocFamilyAccount;
 import com.mindsafe.domain.mapper.TocFamilyAccountMapper;
+import org.apache.ibatis.builder.MapperBuilderAssistant;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -14,6 +18,10 @@ import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.ValueOperations;
 
 import java.time.Duration;
+import java.util.Base64;
+import java.util.UUID;
+
+import org.springframework.core.env.StandardEnvironment;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -41,6 +49,15 @@ class TocAuthServiceTest {
     private Environment env;
     private TocAuthService service;
 
+    @BeforeAll
+    static void initMybatisMeta() {
+        // LambdaQueryWrapper 生成 SQL 片段需要实体元数据（mock mapper 不经过 MyBatis 解析）
+        MybatisConfiguration configuration = new MybatisConfiguration();
+        configuration.getTypeHandlerRegistry().register(java.util.UUID.class,
+                org.apache.ibatis.type.ObjectTypeHandler.class);
+        TableInfoHelper.initTableInfo(new MapperBuilderAssistant(configuration, ""), TocFamilyAccount.class);
+    }
+
     @BeforeEach
     @SuppressWarnings("unchecked")
     void setUp() {
@@ -54,6 +71,7 @@ class TocAuthServiceTest {
         when(redisTemplate.execute(any(), anyList(), any(Object[].class))).thenReturn(1L);
         encService = mock(FieldEncryptionService.class);
         when(encService.encrypt(anyString())).thenAnswer(i -> i.getArgument(0)); // 透传（测试环境 encryption disabled）
+        when(encService.encryptDeterministic(anyString())).thenAnswer(i -> i.getArgument(0)); // 透传（加密关闭语义）
         when(encService.decrypt(anyString())).thenAnswer(i -> i.getArgument(0));
         smsService = mock(SmsService.class);
         when(smsService.sendVerificationCode(anyString(), anyString(), anyString())).thenReturn(true);
@@ -279,5 +297,93 @@ class TocAuthServiceTest {
         assertThatThrownBy(() -> service.login("13800138000", "123456"))
                 .isInstanceOf(BizException.class)
                 .hasMessageContaining("禁用");
+    }
+
+    // ===== TOC-UP-044：启用字段加密（ENCRYPTION_ENABLED=true）后的 toC 手机号等值检索 =====
+
+    private static final String REAL_ENC_KEY_BASE64;
+
+    static {
+        byte[] keyBytes = new byte[32];
+        for (int i = 0; i < 32; i++) keyBytes[i] = (byte) i;
+        REAL_ENC_KEY_BASE64 = Base64.getEncoder().encodeToString(keyBytes);
+    }
+
+    private TocAuthService encryptedService(FieldEncryptionService realEncryption) {
+        TocAuthService encrypted = new TocAuthService(accountMapper, redisTemplate, realEncryption, smsService);
+        encrypted.setEnvironment(env);
+        return encrypted;
+    }
+
+    private org.mockito.stubbing.Answer<TocFamilyAccount> answerWhenStoredPhoneMatches(String storedPhone) {
+        return invocation -> {
+            Object wrapper = invocation.getArgument(0);
+            if (!(wrapper instanceof com.baomidou.mybatisplus.core.conditions.AbstractWrapper<?, ?, ?> query)) {
+                return null;
+            }
+            // MyBatis-Plus 参数在生成 SQL 片段时惰性写入 paramNameValuePairs；mock mapper 不执行 SQL，需先触发
+            query.getSqlSegment();
+            if (!query.getParamNameValuePairs().containsValue(storedPhone)) {
+                return null;
+            }
+            TocFamilyAccount stored = new TocFamilyAccount();
+            stored.setFamilyAccountId(UUID.randomUUID());
+            stored.setPhone(storedPhone);
+            stored.setStatus(TocFamilyAccount.STATUS_ACTIVE);
+            return stored;
+        };
+    }
+
+    @Test
+    @DisplayName("TOC-UP-044 启用字段加密：注册写入可复现检索密文，登录同手机号可命中账号")
+    void encryptionEnabled_registerAndLoginUseSearchableCipher() {
+        FieldEncryptionService realEncryption =
+                new FieldEncryptionService(true, REAL_ENC_KEY_BASE64, 1, "", new StandardEnvironment());
+        TocAuthService encryptedAuth = encryptedService(realEncryption);
+        String phone = "13900000001";
+        when(valueOps.get("toccode:" + phone)).thenReturn("123456");
+        when(accountMapper.selectOne(any())).thenReturn(null);
+
+        String[] storedPhoneRef = new String[1];
+        when(accountMapper.insert(any(TocFamilyAccount.class))).thenAnswer(invocation -> {
+            storedPhoneRef[0] = ((TocFamilyAccount) invocation.getArgument(0)).getPhone();
+            return 1;
+        });
+        encryptedAuth.register(phone, "123456");
+        String storedPhone = storedPhoneRef[0];
+        assertThat(storedPhone).isNotEqualTo(phone);
+        assertThat(realEncryption.decrypt(storedPhone)).isEqualTo(phone);
+
+        when(accountMapper.selectOne(any())).thenAnswer(answerWhenStoredPhoneMatches(storedPhone));
+
+        TocFamilyAccount loggedIn = encryptedAuth.login(phone, "123456");
+        assertThat(loggedIn.getPhone()).isEqualTo(phone);
+    }
+
+    @Test
+    @DisplayName("TOC-UP-044 启用字段加密：同手机号二次注册被确定性密文命中并拒绝")
+    void encryptionEnabled_duplicateRegisterRejected() {
+        FieldEncryptionService realEncryption =
+                new FieldEncryptionService(true, REAL_ENC_KEY_BASE64, 1, "", new StandardEnvironment());
+        TocAuthService encryptedAuth = encryptedService(realEncryption);
+        String phone = "13900000002";
+        when(valueOps.get("toccode:" + phone)).thenReturn("123456");
+        when(accountMapper.selectOne(any())).thenReturn(null);
+
+        String[] storedPhoneRef = new String[1];
+        when(accountMapper.insert(any(TocFamilyAccount.class))).thenAnswer(invocation -> {
+            storedPhoneRef[0] = ((TocFamilyAccount) invocation.getArgument(0)).getPhone();
+            return 1;
+        });
+        encryptedAuth.register(phone, "123456");
+        String storedPhone = storedPhoneRef[0];
+        assertThat(storedPhone).startsWith("v1d:");
+
+        when(accountMapper.selectOne(any())).thenAnswer(answerWhenStoredPhoneMatches(storedPhone));
+
+        assertThatThrownBy(() -> encryptedAuth.register(phone, "123456"))
+                .isInstanceOf(BizException.class)
+                .hasMessageContaining("已注册");
+        verify(accountMapper, org.mockito.Mockito.times(1)).insert(any(TocFamilyAccount.class));
     }
 }

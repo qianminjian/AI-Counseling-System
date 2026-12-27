@@ -46,18 +46,30 @@ public class EncryptedFieldRegistry {
         private final Function<T, UUID> idGetter;
         private final Function<T, String> valueGetter;
         private final BiConsumer<UUID, String> valueUpdater;
+        /** 是否确定性加密字段（TOC-UP-044：需等值检索/唯一约束的字段，如 toC 手机号） */
+        private final boolean deterministic;
 
         BackfillableField(String tableName, String columnName,
                           Function<UUID, List<T>> pageFetcher,
                           Function<T, UUID> idGetter,
                           Function<T, String> valueGetter,
                           BiConsumer<UUID, String> valueUpdater) {
+            this(tableName, columnName, pageFetcher, idGetter, valueGetter, valueUpdater, false);
+        }
+
+        BackfillableField(String tableName, String columnName,
+                          Function<UUID, List<T>> pageFetcher,
+                          Function<T, UUID> idGetter,
+                          Function<T, String> valueGetter,
+                          BiConsumer<UUID, String> valueUpdater,
+                          boolean deterministic) {
             this.tableName = tableName;
             this.columnName = columnName;
             this.pageFetcher = pageFetcher;
             this.idGetter = idGetter;
             this.valueGetter = valueGetter;
             this.valueUpdater = valueUpdater;
+            this.deterministic = deterministic;
         }
 
         public String tableName() { return tableName; }
@@ -66,6 +78,7 @@ public class EncryptedFieldRegistry {
         public Function<T, UUID> idGetter() { return idGetter; }
         public Function<T, String> valueGetter() { return valueGetter; }
         public BiConsumer<UUID, String> valueUpdater() { return valueUpdater; }
+        public boolean deterministic() { return deterministic; }
     }
 
     private final List<BackfillableField<?>> fields;
@@ -126,7 +139,9 @@ public class EncryptedFieldRegistry {
                             upd.setFamilyAccountId(id);
                             upd.setPhone(encrypted);
                             tocFamilyAccountMapper.updateById(upd);
-                        }));
+                        },
+                        // TOC-UP-044：手机号是登录唯一检索键——必须确定性加密（等值可查 + 密文唯一约束生效）
+                        true));
     }
 
     /** 注册表全部加密字段（单一事实源；审计/文档派生入口） */

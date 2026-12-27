@@ -177,7 +177,9 @@ public class TocAuthService implements EnvironmentAware, LoginRateLimiter {
         validatePhone(phone);
         rateLimitCheck(phone);
         verifyCode(phone, code);
-        String encryptedPhone = encryptionService.encrypt(phone);
+        // TOC-UP-044：手机号是登录唯一检索键——使用确定性加密（启用加密后同一手机号密文可复现，
+        // 登录/重复注册/唯一约束等值比较才成立；随机 IV 会导致登录查不到账号且重复注册绕过唯一性）
+        String encryptedPhone = encryptionService.encryptDeterministic(phone);
         TocFamilyAccount existing = accountMapper.selectOne(
                 new LambdaQueryWrapper<TocFamilyAccount>().eq(TocFamilyAccount::getPhone, encryptedPhone));
         if (existing != null) {
@@ -210,7 +212,8 @@ public class TocAuthService implements EnvironmentAware, LoginRateLimiter {
         rateLimitCheck(phone);
         verifyCode(phone, code);
         TocFamilyAccount account = accountMapper.selectOne(
-                new LambdaQueryWrapper<TocFamilyAccount>().eq(TocFamilyAccount::getPhone, encryptionService.encrypt(phone)));
+                new LambdaQueryWrapper<TocFamilyAccount>().eq(TocFamilyAccount::getPhone,
+                        encryptionService.encryptDeterministic(phone)));
         if (account == null) {
             throw new BizException(ErrorCode.PARAM_INVALID, "账号不存在，请先注册");
         }

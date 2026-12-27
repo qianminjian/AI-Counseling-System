@@ -1,13 +1,17 @@
 package com.mindsafe;
 
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.mindsafe.common.exception.BizException;
 import com.mindsafe.common.tenant.TenantContextHolder;
 import com.mindsafe.common.tenant.TocTenant;
 import com.mindsafe.domain.entity.TocChildProfile;
+import com.mindsafe.domain.entity.TocFamilyAccount;
 import com.mindsafe.domain.mapper.StudentProfileMapper;
 import com.mindsafe.domain.mapper.TocChildProfileMapper;
+import com.mindsafe.domain.mapper.TocFamilyAccountMapper;
 import com.mindsafe.service.device.DevicePreferenceService;
 import com.mindsafe.service.device.DeviceService;
+import com.mindsafe.service.security.FieldEncryptionService;
 import com.mindsafe.service.toc.TocChildProfileCreateDTO;
 import com.mindsafe.service.toc.TocDeviceService;
 import com.mindsafe.service.toc.TocFamilyService;
@@ -17,17 +21,21 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.core.env.StandardEnvironment;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import javax.sql.DataSource;
 import java.time.Instant;
+import java.util.Base64;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
  * toC 持久化与事务集成测试（真实 PostgreSQL + Spring 事务代理）。
@@ -54,6 +62,7 @@ class TocPostgresIntegrationIT extends AbstractIntegrationTest {
     @Autowired private TocChildProfileMapper profileMapper;
     @Autowired private TocObservationService tocObservationService;
     @Autowired private StudentProfileMapper studentProfileMapper;
+    @Autowired private TocFamilyAccountMapper tocFamilyAccountMapper;
     @Autowired private PlatformTransactionManager transactionManager;
 
     private JdbcTemplate jdbc;
@@ -242,5 +251,38 @@ class TocPostgresIntegrationIT extends AbstractIntegrationTest {
         int stale = TenantContextHolder.callAsSystem(() -> studentProfileMapper.updateTocObservationFields(
                 profileId, TocTenant.TENANT_ID, "{}", "{}", "{}", "{}", 2, 1, Instant.now()));
         assertThat(stale).isZero();
+    }
+
+    @Test
+    @DisplayName("TOC-UP-044 启用字段加密后 toC 手机号确定性密文可等值查询/解密且密文唯一约束生效")
+    void deterministicPhoneCipherSupportsLookupAndUniqueConstraintInRealPostgres() {
+        byte[] keyBytes = new byte[32];
+        for (int i = 0; i < 32; i++) keyBytes[i] = (byte) i;
+        FieldEncryptionService encryption = new FieldEncryptionService(
+                true, Base64.getEncoder().encodeToString(keyBytes), 1, "", new StandardEnvironment());
+        String phone = syntheticPhone("138");
+        String storedPhone = encryption.encryptDeterministic(phone);
+        UUID accountId = UUID.randomUUID();
+        jdbc.update("INSERT INTO tenant_template.toc_family_accounts "
+                        + "(family_account_id, phone, status, created_at, updated_at) VALUES (?, ?, 'ACTIVE', now(), now())",
+                accountId, storedPhone);
+
+        TocFamilyAccount found = TenantContextHolder.callAsSystem(() -> tocFamilyAccountMapper.selectOne(
+                new LambdaQueryWrapper<TocFamilyAccount>()
+                        .eq(TocFamilyAccount::getPhone, encryption.encryptDeterministic(phone))));
+
+        assertThat(found).isNotNull();
+        assertThat(found.getFamilyAccountId()).isEqualTo(accountId);
+        assertThat(found.getPhone()).isEqualTo(storedPhone);
+        assertThat(encryption.decrypt(found.getPhone())).isEqualTo(phone);
+
+        // 确定性密文等值 → 唯一约束 uk_toc_family_phone 对重复手机号生效（原随机 IV 密文不相等导致可重复注册）
+        assertThatThrownBy(() -> jdbc.update(
+                "INSERT INTO tenant_template.toc_family_accounts "
+                        + "(family_account_id, phone, status, created_at, updated_at) VALUES (?, ?, 'ACTIVE', now(), now())",
+                UUID.randomUUID(), encryption.encryptDeterministic(phone)))
+                .isInstanceOf(DuplicateKeyException.class);
+
+        jdbc.update("DELETE FROM tenant_template.toc_family_accounts WHERE family_account_id = ?", accountId);
     }
 }
