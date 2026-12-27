@@ -1,7 +1,7 @@
 # 校园家长端注册账号接管漏洞修复与并发唯一约束加固（2026-12-27，DOC-189 / TOC-048）
 
 > 任务来源：负责人「请继续推进商用准备中可在本地完成的事项」（P1-5 持续本地代码审查修复）。审查 `ParentAuthService`（家庭码注册 / 手机号+密码登录）时发现已注册手机号追加绑定新孩子未校验原密码的账号接管缺陷，并同步处理并发注册/重复绑定的唯一约束 500 问题。
-> 范围：`backend/counseling-service/src/main/java/com/mindsafe/service/auth/ParentAuthService.java`、`ParentAuthServiceTest.java`，新增 `backend/counseling-app/src/test/java/com/mindsafe/ParentAuthFlowIT.java`；**无 schema/API 路径变更**；未推送/部署/发布。
+> 范围：`backend/counseling-service/src/main/java/com/mindsafe/service/auth/ParentAuthService.java`、`ParentAuthServiceTest.java`，新增 `backend/counseling-app/src/test/java/com/mindsafe/ParentAuthFlowIT.java`；**无 schema/API 路径变更**；修复阶段未推送/部署/发布（2026-12-27 负责人批准后已推送 `origin/main` 并部署生产 + 生产定向验证通过，见 DOC-190 `reports/production-deploy-parent-auth-2026-12-27.md`）。
 
 ## 一、缺陷与证据（修复前）
 

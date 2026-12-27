@@ -15,6 +15,7 @@
 > **2026-12-27 本地追加（COMP-INT-001 / DOC-187）**：新增大范围合规相关真实 PG 集成验证 `DataRetentionCleanupIT` 2 例（数据保留期 180/365 清理规则、撤回学生优先清理、系统级审计异步落库、同意撤回全流程+幂等）；隔离 PG15 实跑 2/2 + 负向对照红 + 同库 Toc PG IT 9/9；后端全量单测 2661 tests 0 failures/0 errors/0 skipped；无生产代码/schema/API 变更；已推送 `567b9b53`，CI run 52099913240 success（PG16 全 50 迁移下 2/2）。
 > **2026-12-27 本地追加（TOC-UP-046/047，DOC-188）**：parent-h5 校园家长端提交防重——同意管理撤回在途锁/撤回中禁用取消与切换孩子；登录注册提交在途锁（覆盖 onClick+form submit + 双击）；红 2 failed→parent-h5 28 文件 293 测试 + tsc/lint/build/coverage 全绿；四端 1556；本地提交未推送。
 > **2026-12-27 本地追加（TOC-048，DOC-189）**：校园家长端注册账号接管漏洞修复（已注册手机号追加绑定校验原密码）+ 并发唯一约束转业务错误；红 3 failures/13→13/13，后端全量 2664 tests，新增 ParentAuthFlowIT（HTTP+真实 PG）1/1（负向对照红）+ 三 IT 同库 10/10；本地提交未推送。
+> **2026-12-27 部署（OPS-REL-003，DOC-190）**：`90546567`/`0dc54223` 已推送并部署生产（CI 52102904477 success；backend `sha256:6850101e` healthy、parent-h5 24 文件 md5 一致；生产定向验证错密码 400/10002、原密码追加绑定 PASS，临时数据清理恢复基线）；详见 `reports/production-deploy-parent-auth-2026-12-27.md`。
 
 ## 一、本轮 ToC 推进结果
 
