@@ -1,7 +1,7 @@
 # 数据保留期清理与同意撤回真实 PostgreSQL 集成验证（2026-12-27，DOC-187 / COMP-INT-001）
 
 > 任务来源：负责人「继续推进商用准备可本地完成项」。对应 `reports/commercial-readiness-2026-12-26.md` P1-1（在隔离/CI PostgreSQL 环境执行 `DataRetentionCleanupJob` 真实清理演练与审计落库验证）与 `reports/compliance-retention-and-ai-label-audit-2026-12-26.md` §1.2-1 的验证缺口。
-> 范围：仅新增集成测试 `backend/counseling-app/src/test/java/com/mindsafe/DataRetentionCleanupIT.java`（`*IT`，CI `mvn verify`/failsafe 自动执行，surefire 单测不计入）；**无生产代码/配置/schema/API 变更**；未改动删除口径/留存策略（非撤回留存口径、≤15 工作日人工响应仍属待负责人/法务确认项，红线 #7）；未访问生产/真实数据；未推送/部署/发布。
+> 范围：仅新增集成测试 `backend/counseling-app/src/test/java/com/mindsafe/DataRetentionCleanupIT.java`（`*IT`，CI `mvn verify`/failsafe 自动执行，surefire 单测不计入）；**无生产代码/配置/schema/API 变更**；未改动删除口径/留存策略（非撤回留存口径、≤15 工作日人工响应仍属待负责人/法务确认项，红线 #7）；未访问生产/真实数据；测试提交后经负责人批准推送 `origin/main` 并在 CI 复核（见 §六）；未部署/发布。
 
 ## 一、背景（验证缺口）
 
@@ -40,7 +40,7 @@
 ## 四、限制
 
 - 测试 profile `application-test.yml` 将 `data-retention.cleanup-cron` 设为 `-`（禁用调度），本 IT 直接调用 `executeCleanup()` 验证清理与审计逻辑，**未验证 cron 定时触发本身**（`@EnableScheduling` 与 cron 配置已在 DOC-146 静态核对；生产调度时间另由运行日志/监控确认）。
-- 本地 PG 缺 pgvector 扩展，跳过 V24/V30（本 IT 涉及表均在其余 48 个迁移内）；CI `backend-build-test` 使用 `pgvector/pgvector:pg16` + 完整 50 迁移，将在推送后执行本 IT。
+- 本地 PG 缺 pgvector 扩展，跳过 V24/V30（本 IT 涉及表均在其余 48 个迁移内）；CI `backend-build-test` 使用 `pgvector/pgvector:pg16` + 完整 50 迁移已执行本 IT 通过（2026-12-27 CI run 52099913240，见 §六）。
 - 本 IT 未改变非撤回学生 `emotion_diaries`/声纹/长期记忆留存口径、未完成超期会话策略、多实例调度去重，也未覆盖 ≤15 工作日人工响应 SOP（均待负责人/法务确认或运营落地，沿用 DOC-146 结论）。
 
 ## 五、变更文件
@@ -52,3 +52,11 @@
 | `CHANGELOG.md` | 新增本轮变更记录 |
 | `design/BEACON.md`、`design/TASK-TRACKER.md`、`design/05_系统测试指导.md`、`design/07_商业化实施合规专题方案.md` | 同步 COMP-INT-001 / DOC-187 记录（不改变合规/发布门禁结论） |
 | `reports/commercial-readiness-2026-12-26.md`、`reports/compliance-retention-and-ai-label-audit-2026-12-26.md`、`reports/toc-commercial-release-push-2026-12-26.md` | 更新 P1-1/P1 验证缺口状态与索引 |
+
+## 六、CI 复核结果（2026-12-27，推送后）
+
+- 负责人批准推送后，本地提交 `567b9b53` 推送至 `origin/main`（`5bf0fcc9..567b9b53`）。
+- GitHub Actions CI run **52099913240**（headSha `567b9b53`）**success**：
+  - `Backend Build & Test` success：CI PostgreSQL 16.16 + pgvector，Flyway `Successfully applied 50 migrations`；**`DataRetentionCleanupIT` Tests run: 2, Failures: 0, Errors: 0, Skipped: 0**；`TocPostgresIntegrationIT` 7/7、`TocRedisIntegrationIT` 4/4；failsafe IT 合计 **43 tests，0 failures/0 errors/0 skipped**；`BUILD SUCCESS`；覆盖率门禁 Overall line 91% / Core service line 90%。
+  - `Frontend Build Check (student-h5 / parent-h5 / teacher-web / admin-web)`、`JDK 25 Compile Smoke`、`Dependency Vulnerability Scan`、`Shell Tools Test (scripts)`、`Detect Service Changes` 全部 success；`Python Services Test (tts/voice)`、`Docker Build Smoke (tts/voice)` skipped（未改 tts/voice 服务）；`WeCom Notify on Failure` skipped。
+- 该 CI 结果补齐了本地隔离 PG（跳过 pgvector 的 V24/V30）与 CI 完整 50 迁移/PG16 环境之间的差异验证。

@@ -13,7 +13,7 @@
 > **2026-12-27 追加（TOC-INT-002，DOC-181）**：真实 Redis 集成复核——`TocRedisIntegrationIT` 3/3 在隔离 PG15 + 临时隔离 Redis7 容器（SSH 隧道）通过，验证 TOC-UP-028/033 真实 Redis 行为；资源已清理；本地提交未推送。
 > **2026-12-27 追加（TOC-UP-042/043，DOC-182/183）**：档案页保存在途切换编辑误清空/保存删除竞态修复（parent-h5 287 测试）；认证限流 Lua 原子 INCR+EXPIRE（后端 2651 单测、真实 Redis 集成 4/4、PG 集成 6/6）；本地提交未推送。
 > **2026-12-27 追加（TOC-UP-044/045，DOC-184/185）**：**P0** 修复启用字段加密后 toC 手机号等值检索失效（随机 IV → 确定性密文 `v{n}d:` + 启动回填归一化；后端全量 2661 单测、真实 PG 集成 7/7、Redis 集成 4/4）；parent-h5 登录页迟到验证码响应/改号状态清理（parent-h5 290 测试，四端 1553）；**部署前生产（ENCRYPTION_ENABLED=true）toC 登录受该缺陷影响，需批准推送/部署**；本地提交未推送。
-> **2026-12-27 追加（COMP-INT-001 / DOC-187）**：补齐 P1-1 验证缺口——新增 `DataRetentionCleanupIT`（`*IT`）2 例，在隔离 PG15（48/50 迁移跳过 pgvector 的 V24/V30）+ Spring 上下文中验证 `DataRetentionCleanupJob` 180/365 清理规则、撤回学生优先清理、系统级审计（tenant_id NULL）@Async 真实落库、同意撤回全流程/幂等；实跑 2/2 + 负向对照（保留天数 99999）复现失败，与 `TocPostgresIntegrationIT` 同库 9/9；后端全量单测 2661 tests 0 failures/0 errors/0 skipped；无生产代码/schema/API 变更；本地提交未推送；报告 `reports/data-retention-cleanup-pg-it-2026-12-27.md`。
+> **2026-12-27 追加（COMP-INT-001 / DOC-187）**：补齐 P1-1 验证缺口——新增 `DataRetentionCleanupIT`（`*IT`）2 例，在隔离 PG15（48/50 迁移跳过 pgvector 的 V24/V30）+ Spring 上下文中验证 `DataRetentionCleanupJob` 180/365 清理规则、撤回学生优先清理、系统级审计（tenant_id NULL）@Async 真实落库、同意撤回全流程/幂等；实跑 2/2 + 负向对照（保留天数 99999）复现失败，与 `TocPostgresIntegrationIT` 同库 9/9；后端全量单测 2661 tests 0 failures/0 errors/0 skipped；无生产代码/schema/API 变更；已推送 `567b9b53`，CI run 52099913240 success（PG16.16 全 50 迁移下 2/2、failsafe IT 43/43）；报告 `reports/data-retention-cleanup-pg-it-2026-12-27.md`。
 
 
 ## 一、本轮结论摘要
