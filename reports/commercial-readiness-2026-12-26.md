@@ -13,6 +13,7 @@
 > **2026-12-27 追加（TOC-INT-002，DOC-181）**：真实 Redis 集成复核——`TocRedisIntegrationIT` 3/3 在隔离 PG15 + 临时隔离 Redis7 容器（SSH 隧道）通过，验证 TOC-UP-028/033 真实 Redis 行为；资源已清理；本地提交未推送。
 > **2026-12-27 追加（TOC-UP-042/043，DOC-182/183）**：档案页保存在途切换编辑误清空/保存删除竞态修复（parent-h5 287 测试）；认证限流 Lua 原子 INCR+EXPIRE（后端 2651 单测、真实 Redis 集成 4/4、PG 集成 6/6）；本地提交未推送。
 > **2026-12-27 追加（TOC-UP-044/045，DOC-184/185）**：**P0** 修复启用字段加密后 toC 手机号等值检索失效（随机 IV → 确定性密文 `v{n}d:` + 启动回填归一化；后端全量 2661 单测、真实 PG 集成 7/7、Redis 集成 4/4）；parent-h5 登录页迟到验证码响应/改号状态清理（parent-h5 290 测试，四端 1553）；**部署前生产（ENCRYPTION_ENABLED=true）toC 登录受该缺陷影响，需批准推送/部署**；本地提交未推送。
+> **2026-12-27 追加（COMP-INT-001 / DOC-187）**：补齐 P1-1 验证缺口——新增 `DataRetentionCleanupIT`（`*IT`）2 例，在隔离 PG15（48/50 迁移跳过 pgvector 的 V24/V30）+ Spring 上下文中验证 `DataRetentionCleanupJob` 180/365 清理规则、撤回学生优先清理、系统级审计（tenant_id NULL）@Async 真实落库、同意撤回全流程/幂等；实跑 2/2 + 负向对照（保留天数 99999）复现失败，与 `TocPostgresIntegrationIT` 同库 9/9；后端全量单测 2661 tests 0 failures/0 errors/0 skipped；无生产代码/schema/API 变更；本地提交未推送；报告 `reports/data-retention-cleanup-pg-it-2026-12-27.md`。
 
 
 ## 一、本轮结论摘要
@@ -166,7 +167,7 @@
 6. ESP32-S3 真机 HW-008/009/012/013 与 E2E-01~13（硬件发布承诺的前提，需板卡）；`report/online` 首次注册信任边界审批。
 
 **P1（可在本地/团队推进或凭据到位后立即执行）**
-1. 在隔离/CI PostgreSQL 环境执行 `DataRetentionCleanupJob` 真实清理演练与审计落库验证；确认非撤回数据留存口径/未完成会话策略（需负责人/法务确认）。
+1. ~~在隔离/CI PostgreSQL 环境执行 `DataRetentionCleanupJob` 真实清理演练与审计落库验证~~（2026-12-27 已由 COMP-INT-001 / DOC-187 `DataRetentionCleanupIT` 在隔离真实 PG 验证 2/2 + 负向对照红，CI 推送后自动执行；cron 定时触发本身未本地演练）；确认非撤回数据留存口径/未完成会话策略（仍需负责人/法务确认）。
 2. CI 复跑（推送/触发需用户授权，本轮不推）覆盖 backend `mvn verify`（含 IT/Schema Snapshot/覆盖率）、python tts/voice、Docker Build Smoke、dependency-scan、frontend-build；补本地缺失的 tts 依赖验证环境。
 3. 生产部署/恢复/告警演练脚本化验证（`deploy.sh`/`restore.sh`/`service-manager.sh`、备份 cron、远程备份）。
 4. 发布前测试账号/弱密码清理与发布检查表执行；OpenAPI/文档同步复核。
