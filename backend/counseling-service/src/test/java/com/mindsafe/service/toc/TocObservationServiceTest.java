@@ -14,8 +14,11 @@ import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -33,6 +36,8 @@ class TocObservationServiceTest {
     void setUp() {
         profileMapper = mock(StudentProfileMapper.class);
         objectMapper = new ObjectMapper();
+        when(profileMapper.updateTocObservationFields(any(), any(), any(), any(), any(), any(),
+                anyInt(), anyInt(), any())).thenReturn(1);
         service = new TocObservationService(profileMapper, objectMapper);
     }
 
@@ -78,12 +83,16 @@ class TocObservationServiceTest {
         assertThat(summaryJson).contains("\"main_topic\":\"knowledge\"")
                 .contains("\"emotion_tone\":\"curious\"")
                 .contains("\"summary\":\"孩子今天开心地聊了恐龙和宇宙");
-        ArgumentCaptor<StudentProfile> updateCaptor = ArgumentCaptor.forClass(StudentProfile.class);
-        verify(profileMapper).updateById(updateCaptor.capture());
-        StudentProfile update = updateCaptor.getValue();
-        assertThat(update.getVersion()).isEqualTo(4);
+        ArgumentCaptor<String> growthCaptor = ArgumentCaptor.forClass(String.class);
+        ArgumentCaptor<String> personalityCaptor = ArgumentCaptor.forClass(String.class);
+        ArgumentCaptor<String> resilienceCaptor = ArgumentCaptor.forClass(String.class);
+        ArgumentCaptor<String> socialCaptor = ArgumentCaptor.forClass(String.class);
+        verify(profileMapper).updateTocObservationFields(any(), eq(TocTenant.TENANT_ID),
+                growthCaptor.capture(), personalityCaptor.capture(), resilienceCaptor.capture(),
+                socialCaptor.capture(), eq(4), eq(3), any());
+        verify(profileMapper, never()).updateById(any(StudentProfile.class));
 
-        JsonNode growth = objectMapper.readTree(update.getGrowthTrack());
+        JsonNode growth = objectMapper.readTree(growthCaptor.getValue());
         assertThat(growth.path("session_frequency").path("total_sessions").asInt()).isEqualTo(2);
         JsonNode observations = growth.path("toc_observations");
         assertThat(observations.isArray()).isTrue();
@@ -97,18 +106,18 @@ class TocObservationServiceTest {
         assertThat(obs.path("interests").toString()).contains("宇宙").contains("恐龙").doesNotContain("http");
         assertThat(obs.has("date")).isTrue();
 
-        JsonNode personality = objectMapper.readTree(update.getPersonalityTraits());
+        JsonNode personality = objectMapper.readTree(personalityCaptor.getValue());
         assertThat(personality.path("dominant_interests").toString()).contains("恐龙").contains("宇宙").contains("画画");
         assertThat(personality.path("_meta").path("dominant_interests").path("provenance").asText())
                 .isEqualTo("toc_observation");
         assertThat(personality.path("_meta").path("dominant_interests").path("confidence").asDouble())
                 .isGreaterThan(0.0);
 
-        JsonNode resilience = objectMapper.readTree(update.getResilience());
+        JsonNode resilience = objectMapper.readTree(resilienceCaptor.getValue());
         assertThat(resilience.path("self_efficacy").asDouble()).isEqualTo(0.64);
         assertThat(resilience.path("coping_skills_used").toString()).contains("drawing");
 
-        JsonNode social = objectMapper.readTree(update.getSocialGraph());
+        JsonNode social = objectMapper.readTree(socialCaptor.getValue());
         assertThat(social.path("help_seeking").asDouble()).isEqualTo(0.7);
     }
 
@@ -124,9 +133,10 @@ class TocObservationServiceTest {
         String summaryJson = service.applyObservation(TocTenant.TENANT_ID, profileId, raw);
 
         assertThat(summaryJson).isNotNull();
-        ArgumentCaptor<StudentProfile> updateCaptor = ArgumentCaptor.forClass(StudentProfile.class);
-        verify(profileMapper).updateById(updateCaptor.capture());
-        JsonNode obs = objectMapper.readTree(updateCaptor.getValue().getGrowthTrack())
+        ArgumentCaptor<String> growthCaptor = ArgumentCaptor.forClass(String.class);
+        verify(profileMapper).updateTocObservationFields(any(), eq(TocTenant.TENANT_ID),
+                growthCaptor.capture(), any(), any(), any(), eq(4), eq(3), any());
+        JsonNode obs = objectMapper.readTree(growthCaptor.getValue())
                 .path("toc_observations").get(0);
         assertThat(obs.path("emotion").path("dominant").asText()).isEqualTo("unknown");
         assertThat(obs.path("emotion").path("positive_count").asInt()).isEqualTo(20);
@@ -150,6 +160,8 @@ class TocObservationServiceTest {
 
         verify(profileMapper, never()).selectOne(any());
         verify(profileMapper, never()).updateById(any(StudentProfile.class));
+        verify(profileMapper, never()).updateTocObservationFields(any(), any(), any(), any(), any(), any(),
+                anyInt(), anyInt(), any());
         verify(profileMapper, never()).insert(any(StudentProfile.class));
     }
 
@@ -164,6 +176,8 @@ class TocObservationServiceTest {
         assertThat(result).isNull();
         verify(profileMapper, never()).insert(any(StudentProfile.class));
         verify(profileMapper, never()).updateById(any(StudentProfile.class));
+        verify(profileMapper, never()).updateTocObservationFields(any(), any(), any(), any(), any(), any(),
+                anyInt(), anyInt(), any());
     }
 
     @Test
@@ -182,11 +196,56 @@ class TocObservationServiceTest {
         service.applyObservation(TocTenant.TENANT_ID, profileId,
                 "{\"observation\":{\"interests\":[\"新兴趣\"]}}");
 
-        ArgumentCaptor<StudentProfile> captor = ArgumentCaptor.forClass(StudentProfile.class);
-        verify(profileMapper).updateById(captor.capture());
-        JsonNode obs = objectMapper.readTree(captor.getValue().getGrowthTrack()).path("toc_observations");
+        ArgumentCaptor<String> captor = ArgumentCaptor.forClass(String.class);
+        verify(profileMapper).updateTocObservationFields(any(), eq(TocTenant.TENANT_ID),
+                captor.capture(), any(), any(), any(), eq(4), eq(3), any());
+        JsonNode obs = objectMapper.readTree(captor.getValue()).path("toc_observations");
         assertThat(obs).hasSize(20);
         assertThat(obs.get(19).path("interests").toString()).contains("新兴趣");
         assertThat(obs.get(0).path("interests").toString()).doesNotContain("旧0");
+    }
+
+    @Test
+    @DisplayName("TOC-UP-040 并发版本冲突：重读重试并最终合并，不丢失观察")
+    void concurrentVersionConflictRetriesAndMerges() throws Exception {
+        StudentProfile firstLoad = existingProfile();
+        StudentProfile secondLoad = existingProfile();
+        secondLoad.setVersion(4);
+        secondLoad.setGrowthTrack("{\"toc_observations\":[{\"date\":\"2026-12-27\","
+                + "\"emotion\":{\"dominant\":\"happy\",\"positive_count\":1,\"negative_count\":0},"
+                + "\"interests\":[\"画画\"]}]}");
+        when(profileMapper.selectOne(any())).thenReturn(firstLoad, secondLoad);
+        when(profileMapper.updateTocObservationFields(any(), any(), any(), any(), any(), any(),
+                anyInt(), anyInt(), any())).thenReturn(0, 1);
+
+        String summaryJson = service.applyObservation(TocTenant.TENANT_ID, profileId,
+                "{\"observation\":{\"emotion\":{\"dominant\":\"curious\"},\"interests\":[\"恐龙\"]}}");
+
+        assertThat(summaryJson).isNotNull();
+        ArgumentCaptor<String> growthCaptor = ArgumentCaptor.forClass(String.class);
+        verify(profileMapper, times(2)).updateTocObservationFields(any(), eq(TocTenant.TENANT_ID),
+                growthCaptor.capture(), any(), any(), any(), anyInt(), anyInt(), any());
+        verify(profileMapper).updateTocObservationFields(any(), eq(TocTenant.TENANT_ID), any(), any(), any(),
+                any(), eq(5), eq(4), any());
+        JsonNode finalObs = objectMapper.readTree(growthCaptor.getAllValues().get(1)).path("toc_observations");
+        assertThat(finalObs).hasSize(2);
+        assertThat(finalObs.toString()).contains("画画").contains("恐龙");
+    }
+
+    @Test
+    @DisplayName("TOC-UP-040 并发冲突重试耗尽：放弃本次写入（不覆盖他人结果）并返回 null")
+    void concurrentVersionConflictRetriesExhausted() {
+        StudentProfile profile = existingProfile();
+        when(profileMapper.selectOne(any())).thenReturn(profile);
+        when(profileMapper.updateTocObservationFields(any(), any(), any(), any(), any(), any(),
+                anyInt(), anyInt(), any())).thenReturn(0);
+
+        String result = service.applyObservation(TocTenant.TENANT_ID, profileId,
+                "{\"observation\":{\"interests\":[\"恐龙\"]}}");
+
+        assertThat(result).isNull();
+        verify(profileMapper, times(3)).updateTocObservationFields(any(), eq(TocTenant.TENANT_ID),
+                any(), any(), any(), any(), anyInt(), anyInt(), any());
+        verify(profileMapper, never()).updateById(any(StudentProfile.class));
     }
 }

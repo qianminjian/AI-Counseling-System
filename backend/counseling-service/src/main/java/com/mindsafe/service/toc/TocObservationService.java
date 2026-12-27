@@ -42,6 +42,8 @@ public class TocObservationService {
     private static final Logger log = LoggerFactory.getLogger(TocObservationService.class);
 
     private static final int MAX_OBSERVATIONS = 20;
+    /** TOC-UP-040：并发版本冲突时的最大重读重试次数 */
+    private static final int MAX_MERGE_ATTEMPTS = 3;
     private static final int MAX_INTERESTS = 4;
     private static final int MAX_INTEREST_LENGTH = 12;
     private static final int MAX_SUMMARY_LENGTH = 60;
@@ -98,16 +100,31 @@ public class TocObservationService {
             JsonNode summaryNode = root.path("session_summary");
             ObjectNode cleanSummary = sanitizeSummary(summaryNode);
 
-            // 隐私安全：画像不存在时不重建（避免隐私删除后的异步摘要竞态“复活”已删除数据）；
-            // 会话结束链路通过 afterCommit 触发摘要，正常画像已先落库。
-            StudentProfile profile = loadProfile(profileId);
-            if (profile == null) {
-                log.info("toC 会话观察跳过：画像不存在（可能已删除或尚未就绪）: profileId={}", profileId);
-                return null;
+            // TOC-UP-040：乐观版本更新 + 有限重试。并发会话结束同时回写画像时，只有一个请求能命中
+            // WHERE version=expectedVersion；失败方重新读取已提交画像后再合并，避免后写覆盖丢失观察。
+            for (int attempt = 1; attempt <= MAX_MERGE_ATTEMPTS; attempt++) {
+                // 隐私安全：画像不存在时不重建（避免隐私删除后的异步摘要竞态“复活”已删除数据）；
+                // 会话结束链路通过 afterCommit 触发摘要，正常画像已先落库。
+                StudentProfile profile = loadProfile(profileId);
+                if (profile == null) {
+                    log.info("toC 会话观察跳过：画像不存在（可能已删除或尚未就绪）: profileId={}", profileId);
+                    return null;
+                }
+                int expectedVersion = profile.getVersion() == null ? 0 : profile.getVersion();
+                StudentProfile update = mergeObservation(profile, cleanObs, expectedVersion + 1);
+                int rows = profileMapper.updateTocObservationFields(profile.getProfileId(), TocTenant.TENANT_ID,
+                        update.getGrowthTrack(), update.getPersonalityTraits(), update.getResilience(),
+                        update.getSocialGraph(), update.getVersion(), expectedVersion, update.getLastUpdatedAt());
+                if (rows == 1) {
+                    log.info("toC 会话观察已合并: profileId={}, attempt={}, observationKeys={}",
+                            profileId, attempt, cleanObs.size());
+                    return cleanSummary.size() == 0 ? null : objectMapper.writeValueAsString(cleanSummary);
+                }
+                log.info("toC 会话观察并发版本冲突，重读后重试: profileId={}, attempt={}, expectedVersion={}",
+                        profileId, attempt, expectedVersion);
             }
-            mergeObservation(profile, cleanObs);
-            log.info("toC 会话观察已合并: profileId={}, observationKeys={}", profileId, cleanObs.size());
-            return cleanSummary.size() == 0 ? null : objectMapper.writeValueAsString(cleanSummary);
+            log.warn("toC 会话观察并发冲突重试耗尽（放弃本次写入，不覆盖他人结果）: profileId={}", profileId);
+            return null;
         } catch (Exception e) {
             log.warn("toC 会话观察落库失败（不影响对话/摘要主流程）: profileId={}, error={}", profileId, e.getMessage());
             return null;
@@ -241,7 +258,7 @@ public class TocObservationService {
                 .last("LIMIT 1"));
     }
 
-    private void mergeObservation(StudentProfile profile, ObjectNode observation) throws Exception {
+    private StudentProfile mergeObservation(StudentProfile profile, ObjectNode observation, int nextVersion) throws Exception {
         Instant now = Instant.now();
         String today = LocalDate.now(ZoneId.of("Asia/Shanghai")).toString();
 
@@ -309,9 +326,9 @@ public class TocObservationService {
         update.setPersonalityTraits(objectMapper.writeValueAsString(personality));
         update.setResilience(objectMapper.writeValueAsString(resilience));
         update.setSocialGraph(objectMapper.writeValueAsString(social));
-        update.setVersion(profile.getVersion() == null ? 1 : profile.getVersion() + 1);
+        update.setVersion(nextVersion);
         update.setLastUpdatedAt(now);
-        profileMapper.updateById(update);
+        return update;
     }
 
     private ObjectNode parseObject(String json) {

@@ -1,13 +1,17 @@
 package com.mindsafe;
 
 import com.mindsafe.common.exception.BizException;
+import com.mindsafe.common.tenant.TenantContextHolder;
+import com.mindsafe.common.tenant.TocTenant;
 import com.mindsafe.domain.entity.TocChildProfile;
+import com.mindsafe.domain.mapper.StudentProfileMapper;
 import com.mindsafe.domain.mapper.TocChildProfileMapper;
 import com.mindsafe.service.device.DevicePreferenceService;
 import com.mindsafe.service.device.DeviceService;
 import com.mindsafe.service.toc.TocChildProfileCreateDTO;
 import com.mindsafe.service.toc.TocDeviceService;
 import com.mindsafe.service.toc.TocFamilyService;
+import com.mindsafe.service.toc.TocObservationService;
 import com.mindsafe.service.toc.TocPrivacyService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -48,6 +52,8 @@ class TocPostgresIntegrationIT extends AbstractIntegrationTest {
     @Autowired private TocPrivacyService tocPrivacyService;
     @Autowired private DevicePreferenceService devicePreferenceService;
     @Autowired private TocChildProfileMapper profileMapper;
+    @Autowired private TocObservationService tocObservationService;
+    @Autowired private StudentProfileMapper studentProfileMapper;
     @Autowired private PlatformTransactionManager transactionManager;
 
     private JdbcTemplate jdbc;
@@ -207,5 +213,34 @@ class TocPostgresIntegrationIT extends AbstractIntegrationTest {
                 "SELECT count(*) FROM tenant_template.device_preferences WHERE family_account_id = ? AND device_code = ? "
                         + "AND volume IS NULL AND voice_persona IS NULL AND dialogue_pref IS NULL",
                 Integer.class, accountId, deviceCode)).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("TOC-UP-040 观察合并乐观版本更新在真实 PG 生效且陈旧版本更新 0 行")
+    void observationMergeUsesOptimisticVersionInRealPostgres() {
+        UUID profileId = UUID.randomUUID();
+        jdbc.update("INSERT INTO tenant_template.student_profiles (profile_id, tenant_id, user_id, growth_track, "
+                        + "personality_traits, resilience, social_graph, version, last_updated_at, created_at) "
+                        + "VALUES (?, ?, ?, '{}', '{}', '{}', '{}', 1, now(), now())",
+                profileId, TocTenant.TENANT_ID, profileId);
+        String raw = "{\"session_summary\":{\"main_topic\":\"story\",\"emotion_tone\":\"happy\","
+                + "\"summary\":\"今天听了故事\"},\"observation\":{\"emotion\":{\"dominant\":\"happy\","
+                + "\"positive_count\":2,\"negative_count\":0},\"interests\":[\"恐龙\"]}}";
+
+        String summary = tocObservationService.applyObservation(TocTenant.TENANT_ID, profileId, raw);
+
+        assertThat(summary).contains("story");
+        assertThat(jdbc.queryForObject(
+                "SELECT version FROM tenant_template.student_profiles WHERE profile_id = ?",
+                Integer.class, profileId)).isEqualTo(2);
+        assertThat(jdbc.queryForObject(
+                "SELECT count(*) FROM tenant_template.student_profiles WHERE profile_id = ? "
+                        + "AND growth_track::text LIKE '%恐龙%'",
+                Integer.class, profileId)).isEqualTo(1);
+
+        // 陈旧 expectedVersion=1 的并发更新在真实 PG 受影响 0 行（触发重读重试而不是覆盖）
+        int stale = TenantContextHolder.callAsSystem(() -> studentProfileMapper.updateTocObservationFields(
+                profileId, TocTenant.TENANT_ID, "{}", "{}", "{}", "{}", 2, 1, Instant.now()));
+        assertThat(stale).isZero();
     }
 }
