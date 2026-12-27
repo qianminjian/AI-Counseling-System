@@ -493,6 +493,21 @@ class DeviceServiceTest {
                 .isNotNull();
     }
 
+    @Test
+    @DisplayName("TOC-UP-032 unbind 对 BizException 不回滚外层事务（隐私删除跳过失败设备不触发 rollback-only）")
+    void unbindBizExceptionDoesNotMarkCallerRollbackOnly() throws Exception {
+        java.lang.reflect.Method method = DeviceService.class.getMethod("unbind", String.class, String.class);
+        org.springframework.transaction.annotation.Transactional ann =
+                method.getAnnotation(org.springframework.transaction.annotation.Transactional.class);
+        assertThat(ann).isNotNull();
+        assertThat(ann.noRollbackFor()).contains(BizException.class);
+        org.springframework.transaction.interceptor.TransactionAttribute attr =
+                new org.springframework.transaction.annotation.AnnotationTransactionAttributeSource()
+                        .getTransactionAttribute(method, DeviceService.class);
+        assertThat(attr).isNotNull();
+        assertThat(attr.rollbackOn(new BizException(10001, "biz"))).isFalse();
+    }
+
     private static String sha256(String input) {
         try {
             java.security.MessageDigest md = java.security.MessageDigest.getInstance("SHA-256");

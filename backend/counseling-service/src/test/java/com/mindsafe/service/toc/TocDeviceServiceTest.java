@@ -126,4 +126,22 @@ class TocDeviceServiceTest {
                                 .getAnnotation(org.springframework.transaction.annotation.Transactional.class))
                 .isNotNull();
     }
+
+    @Test
+    @DisplayName("TOC-UP-032 unbind 对 BizException 不回滚外层事务（隐私删除 catch 跳过失败设备仍可提交）")
+    void unbindBizExceptionDoesNotMarkCallerRollbackOnly() throws Exception {
+        java.lang.reflect.Method method = TocDeviceService.class.getMethod(
+                "unbind", UUID.class, String.class, String.class);
+        org.springframework.transaction.annotation.Transactional ann =
+                method.getAnnotation(org.springframework.transaction.annotation.Transactional.class);
+        org.assertj.core.api.Assertions.assertThat(ann).isNotNull();
+        org.assertj.core.api.Assertions.assertThat(ann.noRollbackFor())
+                .contains(com.mindsafe.common.exception.BizException.class);
+        org.springframework.transaction.interceptor.TransactionAttribute attr =
+                new org.springframework.transaction.annotation.AnnotationTransactionAttributeSource()
+                        .getTransactionAttribute(method, TocDeviceService.class);
+        org.assertj.core.api.Assertions.assertThat(attr).isNotNull();
+        org.assertj.core.api.Assertions.assertThat(attr.rollbackOn(
+                new com.mindsafe.common.exception.BizException(10001, "biz"))).isFalse();
+    }
 }

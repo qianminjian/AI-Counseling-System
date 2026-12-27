@@ -285,7 +285,9 @@ public class DeviceService {
     }
 
     /** 解绑：绑定置 UNBOUND，设备回 ONLINE_UNBOUND（P1-1 收敛：解绑写审计与 factoryReset 同单点）。 */
-    @Transactional
+    // TOC-UP-032：业务异常（设备不存在等）均在写操作前抛出；noRollbackFor 避免外层隐私删除
+    // 捕获 BizException 跳过失常设备时被标记 rollback-only 触发 UnexpectedRollbackException。
+    @Transactional(noRollbackFor = BizException.class)
     public Map<String, Object> unbind(String deviceCode, String operator) {
         Device device = requireDevice(deviceCode);
         Instant now = Instant.now();

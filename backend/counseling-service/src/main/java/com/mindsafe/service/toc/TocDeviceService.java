@@ -65,7 +65,8 @@ public class TocDeviceService {
     }
 
     /** 家庭解绑（TOC-003 解绑流程）。AD-004：校验设备属于该家庭后才允许解绑。 */
-    @Transactional
+    // TOC-UP-032：业务异常均在写操作前抛出；noRollbackFor 保持隐私删除删除单台失败设备继续执行的语义
+    @Transactional(noRollbackFor = BizException.class)
     public Map<String, Object> unbind(UUID familyAccountId, String deviceCode, String operator) {
         requireFamilyDevice(familyAccountId, deviceCode);
         Map<String, Object> result = deviceService.unbind(deviceCode, operator);
