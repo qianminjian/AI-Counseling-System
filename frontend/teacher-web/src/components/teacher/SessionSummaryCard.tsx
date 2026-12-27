@@ -56,6 +56,7 @@ export default function SessionSummaryCard({ sessionId }: { sessionId: string })
     // 非 JSON 格式，直接展示原文
     return (
       <Card size="small" title={<><FileTextOutlined /> 会话摘要</>}>
+        <Text type="secondary" style={{ display: 'block', marginBottom: 8 }}>内容由 AI 生成，仅供教学参考</Text>
         <Paragraph>{data.summary}</Paragraph>
       </Card>
     )
@@ -68,6 +69,7 @@ export default function SessionSummaryCard({ sessionId }: { sessionId: string })
       styles={{ body: { padding: '12px 16px' } }}
     >
       <Space direction="vertical" size={8} style={{ width: '100%' }}>
+        <Text type="secondary">内容由 AI 生成，仅供教学参考</Text>
         <div>
           <Text strong>主要话题：</Text>
           {/* 非语义色：青屿主色软底（替换 antd 默认蓝） */}

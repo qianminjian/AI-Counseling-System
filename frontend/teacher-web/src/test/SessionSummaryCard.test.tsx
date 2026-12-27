@@ -57,12 +57,15 @@ describe('SessionSummaryCard 会话摘要卡片', () => {
     expect(screen.getByText('提到考试压力大')).toBeInTheDocument();
     expect(screen.getByText(/风险提示：建议关注/)).toBeInTheDocument();
     expect(screen.getByText('安排一次放松对话')).toBeInTheDocument();
+    // TOC-UP-039 AI 生成内容显式标识
+    expect(screen.getByText(/内容由 AI 生成/)).toBeInTheDocument();
   });
 
   it('非 JSON 摘要直接展示原文', async () => {
     mockGetSummary.mockResolvedValue({ status: 'ready', summary: '这是一段普通文本摘要' });
     render(<SessionSummaryCard sessionId="s-1" />);
     expect(await screen.findByText('这是一段普通文本摘要')).toBeInTheDocument();
+    expect(screen.getByText(/内容由 AI 生成/)).toBeInTheDocument();
   });
 
   it('接口失败时显示空态', async () => {

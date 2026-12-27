@@ -89,6 +89,8 @@ describe('StudentPanel 学生管理', () => {
     expect(screen.getByText('预警历史')).toBeInTheDocument();
     expect(screen.getByText('家长已联系')).toBeInTheDocument();
     expect(screen.getByText(/雷达桩:s-1/)).toBeInTheDocument();
+    // TOC-UP-039 档案内 AI 辅助生成内容显式标识
+    expect(screen.getByText(/画像与摘要由 AI 辅助生成/)).toBeInTheDocument();
   });
 
   it('返回列表按钮回到列表页', async () => {

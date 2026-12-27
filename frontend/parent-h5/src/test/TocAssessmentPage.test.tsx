@@ -76,6 +76,8 @@ describe('toC 成长观察页（doing/102）', () => {
     expect(screen.getByText(/喜欢聊：恐龙/)).toBeInTheDocument()
     expect(screen.getByText(/近期情绪有些小波动/)).toBeInTheDocument()
     expect(screen.getByText(/非医疗诊断/)).toBeInTheDocument()
+    // TOC-UP-039 成长观察页 AI 生成内容显式标识
+    expect(screen.getByText(/内容由 AI 生成/)).toBeInTheDocument()
     expect(mockGetTocAssessment).toHaveBeenCalledWith('p1')
     expect(mockGetTocAssessmentWeekly).toHaveBeenCalledWith('p1')
   })

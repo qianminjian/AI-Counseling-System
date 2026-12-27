@@ -25,7 +25,10 @@ export default function ChatRoomHeader({
     <header className="flex items-center justify-between px-4 lg:px-8 py-3 lg:py-4 bg-white/80 backdrop-blur border-b border-gray-100 shadow-sm">
       <div className="flex items-center gap-2 lg:gap-3">
         <BoBoAvatar size={24} colors={theme.bobo} />
-        <span className="font-medium text-gray-800 lg:text-xl">{theme.companionName}</span>
+        <div className="flex flex-col">
+          <span className="font-medium text-gray-800 lg:text-xl">{theme.companionName}</span>
+          <span className="text-[10px] lg:text-xs text-gray-400">AI 伙伴 · 内容由 AI 生成</span>
+        </div>
       </div>
       <div className="flex items-center gap-2">
         {/* TTS 静音快捷按钮 */}

@@ -94,6 +94,7 @@ export default function TocAssessmentPage() {
     <View className='toc-assessment'>
       <Text className='toc-assessment__back' onClick={() => Taro.navigateTo({ url: '/pages/toc-profiles/index' })}>返回</Text>
       <Text className='toc-assessment__title'>成长观察</Text>
+      <Text className='toc-assessment__ai-label'>本页内容由 AI 生成，仅供家长参考</Text>
 
       {loading ? <Text className='toc-assessment__hint'>正在生成成长观察…</Text> : null}
       {error ? <Text className='toc-assessment__error'>{error}</Text> : null}

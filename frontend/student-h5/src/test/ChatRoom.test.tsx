@@ -154,6 +154,8 @@ describe('ChatRoom', () => {
     renderChatRoom()
     expect(screen.getByText('波波')).toBeTruthy()
     expect(screen.getByText('结束')).toBeTruthy()
+    // TOC-UP-039 聊天页持续可见 AI 生成内容提示
+    expect(screen.getByText(/内容由 AI 生成/)).toBeTruthy()
   })
 
   // ===== F-2 工具箱/SOS 入口（design/36 §3.4：SOS 全局常驻，非埋藏在菜单里）=====

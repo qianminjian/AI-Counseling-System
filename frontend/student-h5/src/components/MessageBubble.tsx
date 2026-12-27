@@ -50,6 +50,11 @@ export default function MessageBubble({ msg, isLast, streaming, onReplay, isSpea
           borderLeft: `4px solid ${typo.accent}`,
         } as React.CSSProperties : undefined}
       >
+        {isAi && (
+          <span className="inline-block mb-1 mr-2 px-2 py-0.5 rounded-full bg-white/80 border border-gray-200 text-[10px] lg:text-xs text-gray-500 font-medium">
+            AI 生成
+          </span>
+        )}
         {msg.role === 'user' && msg.emotion && msg.emotion !== 'unknown' && (
           <span className="inline-block mr-1 text-xs lg:text-sm opacity-80">
             {emotionEmoji(msg.emotion) || '🎵'}

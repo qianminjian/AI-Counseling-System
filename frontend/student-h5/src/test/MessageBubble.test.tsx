@@ -48,6 +48,11 @@ describe('MessageBubble', () => {
       expect(screen.getByText('你好呀')).toBeTruthy()
     })
 
+    it('TOC-UP-039 AI 消息显示“AI 生成”显式标识', () => {
+      render(<MessageBubble {...defaultProps} />)
+      expect(screen.getByText('AI 生成')).toBeTruthy()
+    })
+
     it('非流式时显示播放按钮', () => {
       render(<MessageBubble {...defaultProps} />)
       expect(screen.getByTitle('播放语音')).toBeTruthy()
@@ -85,6 +90,13 @@ describe('MessageBubble', () => {
         <MessageBubble {...defaultProps} msg={{ role: 'user', content: '我不开心' }} />
       )
       expect(screen.queryByTitle('播放语音')).toBeNull()
+    })
+
+    it('TOC-UP-039 用户消息不显示 AI 生成标识', () => {
+      render(
+        <MessageBubble {...defaultProps} msg={{ role: 'user', content: '我不开心' }} />
+      )
+      expect(screen.queryByText('AI 生成')).toBeNull()
     })
 
     it('用户消息带情绪 emoji', () => {

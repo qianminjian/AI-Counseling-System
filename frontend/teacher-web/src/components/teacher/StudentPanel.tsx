@@ -53,6 +53,7 @@ function StudentProfile({ studentId, onBack }: { studentId: string; onBack: () =
       <Button icon={<ArrowLeftOutlined />} onClick={onBack} className="ms-mb-16">
         返回列表
       </Button>
+      <div className="ms-hint" style={{ marginBottom: 12 }}>画像与摘要由 AI 辅助生成，仅供教学参考</div>
 
       {/* 基本信息 */}
       <Card size="small" className="ms-mb-16">
