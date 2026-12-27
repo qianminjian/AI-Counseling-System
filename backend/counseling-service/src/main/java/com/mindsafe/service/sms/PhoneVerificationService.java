@@ -6,9 +6,11 @@ import com.mindsafe.common.util.PhoneMasker;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.data.redis.core.script.DefaultRedisScript;
 import org.springframework.stereotype.Service;
 
 import java.security.SecureRandom;
+import java.util.List;
 import java.util.concurrent.TimeUnit;
 
 /**
@@ -30,6 +32,14 @@ public class PhoneVerificationService {
     private static final String ATTEMPT_KEY_PREFIX = "sms:attempt:";
     private static final int MAX_ATTEMPTS = 5;   // O3：5 次失败即废码，防暴力枚举
 
+    /**
+     * TOC-049：验证码一次性原子消费脚本——仅当当前存储值与校验值一致时 DEL，
+     * 防并发重放同一验证码（同 TocAuthService TOC-UP-033）。
+     */
+    private static final DefaultRedisScript<Long> CONSUME_CODE_SCRIPT = new DefaultRedisScript<>(
+            "if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) else return 0 end",
+            Long.class);
+
     private final StringRedisTemplate redisTemplate;
     private final SmsService smsService;
     private final SecureRandom random = new SecureRandom();
@@ -48,30 +58,56 @@ public class PhoneVerificationService {
     public void sendCode(String phone, String purpose) {
         validatePhone(phone);
 
-        // 防刷：60 秒冷却
+        // TOC-049：Redis setIfAbsent 原子抢占 60 秒冷却键（原 hasKey + 发送后 set 非原子，
+        // 并发请求可同时通过检查重复发短信/验证码互相覆盖）；发送失败/异常时释放冷却键，
+        // 保持 P2-3「失败不占冷却键」语义。
         String cooldownKey = COOLDOWN_KEY_PREFIX + phone;
-        if (Boolean.TRUE.equals(redisTemplate.hasKey(cooldownKey))) {
+        Boolean acquired = redisTemplate.opsForValue()
+                .setIfAbsent(cooldownKey, "1", COOLDOWN_SECONDS, TimeUnit.SECONDS);
+        if (Boolean.FALSE.equals(acquired)) {
             throw new BizException(ErrorCode.PARAM_INVALID, "发送过于频繁，请 60 秒后重试");
         }
+        boolean cooldownReserved = Boolean.TRUE.equals(acquired);
 
         // 生成验证码
         String code = generateCode();
 
-        // P2-3：先发短信，发送成功后再写 Redis（失败不占冷却键，消除“冷却占位假死窗口”；
-        // 验证码语义与冷却时长不变）
-        boolean sent = smsService.sendVerificationCode(phone, code, purpose);
+        boolean sent;
+        try {
+            sent = smsService.sendVerificationCode(phone, code, purpose);
+        } catch (RuntimeException e) {
+            releaseCooldown(cooldownKey, cooldownReserved);
+            throw e;
+        }
         if (!sent) {
+            releaseCooldown(cooldownKey, cooldownReserved);
             throw new BizException(ErrorCode.INTERNAL_ERROR, "短信发送失败，请稍后重试");
         }
 
-        // 发送成功：存储（5 分钟有效）+ 清除旧失败计数
-        String codeKey = CODE_KEY_PREFIX + phone;
-        String attemptKey = ATTEMPT_KEY_PREFIX + phone;
-        redisTemplate.opsForValue().set(codeKey, code, CODE_TTL_MINUTES, TimeUnit.MINUTES);
-        redisTemplate.opsForValue().set(cooldownKey, "1", COOLDOWN_SECONDS, TimeUnit.SECONDS);
-        redisTemplate.delete(attemptKey);
+        // 发送成功：存储验证码（5 分钟有效）+ 清除旧失败计数（冷却键已在发送前原子抢占）
+        try {
+            String codeKey = CODE_KEY_PREFIX + phone;
+            String attemptKey = ATTEMPT_KEY_PREFIX + phone;
+            redisTemplate.opsForValue().set(codeKey, code, CODE_TTL_MINUTES, TimeUnit.MINUTES);
+            redisTemplate.delete(attemptKey);
+        } catch (RuntimeException e) {
+            releaseCooldown(cooldownKey, cooldownReserved);
+            throw e;
+        }
 
         log.info("验证码已发送: phone={}, purpose={}", PhoneMasker.mask(phone), purpose);
+    }
+
+    /** 发送失败/写入异常时释放已抢占的冷却键（best-effort，避免 60s 内无法重试） */
+    private void releaseCooldown(String cooldownKey, boolean reserved) {
+        if (!reserved) {
+            return;
+        }
+        try {
+            redisTemplate.delete(cooldownKey);
+        } catch (Exception e) {
+            log.warn("验证码冷却键释放失败: key={}, error={}", cooldownKey, e.getMessage());
+        }
     }
 
     /**
@@ -111,8 +147,12 @@ public class PhoneVerificationService {
             return false;
         }
 
-        // 验证成功，立即删除 code + attempt（防重放）
-        redisTemplate.delete(codeKey);
+        // TOC-049：验证成功后用 Lua compare-and-delete 原子消费验证码（防并发重放同一验证码，
+        // 也避免无条件 DEL 误删并发新码）；再清失败计数
+        Long consumed = redisTemplate.execute(CONSUME_CODE_SCRIPT, List.of(codeKey), stored);
+        if (consumed == null || consumed != 1L) {
+            return false;
+        }
         redisTemplate.delete(attemptKey);
         return true;
     }

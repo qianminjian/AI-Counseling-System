@@ -11,10 +11,16 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.ValueOperations;
+import org.springframework.data.redis.core.script.RedisScript;
 
+import java.util.List;
 import java.util.concurrent.TimeUnit;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.inOrder;
@@ -48,8 +54,10 @@ class PhoneVerificationServiceTest {
     }
 
     @Test
-    @DisplayName("发送失败：抛异常且不写任何 Redis 键（不占冷却键）")
+    @DisplayName("发送失败：抛异常且释放冷却键、不写验证码（失败不占冷却键，TOC-049）")
     void sendCode_failure_doesNotWriteRedis() {
+        when(valueOps.setIfAbsent(eq("sms:cooldown:13812347890"), eq("1"), eq(60L), eq(TimeUnit.SECONDS)))
+                .thenReturn(true);
         when(smsService.sendVerificationCode(eq("13812347890"), anyString(), eq("家长身份验证")))
                 .thenReturn(false);
 
@@ -58,30 +66,32 @@ class PhoneVerificationServiceTest {
                 .extracting("code")
                 .isEqualTo(ErrorCode.INTERNAL_ERROR.code());
 
+        verify(redisTemplate).delete("sms:cooldown:13812347890");
         verify(valueOps, never()).set(anyString(), anyString(), eq(5L), eq(TimeUnit.MINUTES));
-        verify(valueOps, never()).set(anyString(), anyString(), eq(60L), eq(TimeUnit.SECONDS));
-        verify(redisTemplate, never()).delete(anyString());
     }
 
     @Test
-    @DisplayName("发送成功：先发短信后写 Redis，冷却/验证码 TTL 不变")
+    @DisplayName("发送成功：先原子抢占冷却键再发短信，再写验证码（TOC-049）")
     void sendCode_success_sendBeforeWrite() {
+        when(valueOps.setIfAbsent(eq("sms:cooldown:13812347890"), eq("1"), eq(60L), eq(TimeUnit.SECONDS)))
+                .thenReturn(true);
         when(smsService.sendVerificationCode(eq("13812347890"), anyString(), eq("家长身份验证")))
                 .thenReturn(true);
 
         service.sendCode("13812347890", "家长身份验证");
 
-        InOrder inOrder = inOrder(smsService, valueOps, redisTemplate);
+        InOrder inOrder = inOrder(valueOps, smsService, redisTemplate);
+        inOrder.verify(valueOps).setIfAbsent(eq("sms:cooldown:13812347890"), eq("1"), eq(60L), eq(TimeUnit.SECONDS));
         inOrder.verify(smsService).sendVerificationCode(eq("13812347890"), anyString(), eq("家长身份验证"));
         inOrder.verify(valueOps).set(eq("sms:code:13812347890"), anyString(), eq(5L), eq(TimeUnit.MINUTES));
-        inOrder.verify(valueOps).set(eq("sms:cooldown:13812347890"), eq("1"), eq(60L), eq(TimeUnit.SECONDS));
         inOrder.verify(redisTemplate).delete("sms:attempt:13812347890");
     }
 
     @Test
-    @DisplayName("冷却期内：拒绝发送（60 秒冷却语义不变）")
+    @DisplayName("冷却期内：setIfAbsent 抢占失败拒绝发送（60 秒冷却语义不变）")
     void sendCode_inCooldown_rejected() {
-        when(redisTemplate.hasKey("sms:cooldown:13812347890")).thenReturn(true);
+        when(valueOps.setIfAbsent(eq("sms:cooldown:13812347890"), eq("1"), eq(60L), eq(TimeUnit.SECONDS)))
+                .thenReturn(false);
 
         assertThatThrownBy(() -> service.sendCode("13812347890", "家长身份验证"))
                 .isExactlyInstanceOf(BizException.class)
@@ -100,5 +110,78 @@ class PhoneVerificationServiceTest {
                 .isEqualTo(ErrorCode.PARAM_INVALID.code());
 
         verify(smsService, never()).sendVerificationCode(anyString(), anyString(), anyString());
+    }
+
+    @Test
+    @DisplayName("TOC-049 并发发送：setIfAbsent 原子抢占冷却失败 → 拒绝（不重复发短信）")
+    void sendCode_concurrentReservationRejected() {
+        when(valueOps.setIfAbsent(eq("sms:cooldown:13812347890"), eq("1"), eq(60L), eq(TimeUnit.SECONDS)))
+                .thenReturn(false);
+
+        assertThatThrownBy(() -> service.sendCode("13812347890", "家长身份验证"))
+                .isExactlyInstanceOf(BizException.class)
+                .extracting("code")
+                .isEqualTo(ErrorCode.PARAM_INVALID.code());
+
+        verify(smsService, never()).sendVerificationCode(anyString(), anyString(), anyString());
+    }
+
+    @Test
+    @DisplayName("TOC-049 发送成功：先原子抢占冷却键再发短信，最后写验证码")
+    void sendCode_reservesCooldownBeforeSend() {
+        when(valueOps.setIfAbsent(eq("sms:cooldown:13812347890"), eq("1"), eq(60L), eq(TimeUnit.SECONDS)))
+                .thenReturn(true);
+        when(smsService.sendVerificationCode(eq("13812347890"), anyString(), eq("家长身份验证")))
+                .thenReturn(true);
+
+        service.sendCode("13812347890", "家长身份验证");
+
+        InOrder inOrder = inOrder(valueOps, smsService, redisTemplate);
+        inOrder.verify(valueOps).setIfAbsent(eq("sms:cooldown:13812347890"), eq("1"), eq(60L), eq(TimeUnit.SECONDS));
+        inOrder.verify(smsService).sendVerificationCode(eq("13812347890"), anyString(), eq("家长身份验证"));
+        inOrder.verify(valueOps).set(eq("sms:code:13812347890"), anyString(), eq(5L), eq(TimeUnit.MINUTES));
+        inOrder.verify(redisTemplate).delete("sms:attempt:13812347890");
+    }
+
+    @Test
+    @DisplayName("TOC-049 短信发送失败：释放已抢占的冷却键（失败不占冷却、不写验证码）")
+    void sendCode_smsFailure_releasesReservedCooldown() {
+        when(valueOps.setIfAbsent(eq("sms:cooldown:13812347890"), eq("1"), eq(60L), eq(TimeUnit.SECONDS)))
+                .thenReturn(true);
+        when(smsService.sendVerificationCode(eq("13812347890"), anyString(), eq("家长身份验证")))
+                .thenReturn(false);
+
+        assertThatThrownBy(() -> service.sendCode("13812347890", "家长身份验证"))
+                .isExactlyInstanceOf(BizException.class)
+                .extracting("code")
+                .isEqualTo(ErrorCode.INTERNAL_ERROR.code());
+
+        verify(redisTemplate).delete("sms:cooldown:13812347890");
+        verify(valueOps, never()).set(anyString(), anyString(), anyLong(), any(TimeUnit.class));
+    }
+
+    @Test
+    @DisplayName("TOC-049 验证码校验成功：Lua 原子比对并消费（compare-and-delete）")
+    void verifyCode_success_consumesAtomically() {
+        when(valueOps.get("sms:attempt:13812347890")).thenReturn(null);
+        when(valueOps.get("sms:code:13812347890")).thenReturn("123456");
+        when(redisTemplate.execute(any(), anyList(), any(Object[].class))).thenReturn(1L);
+
+        boolean ok = service.verifyCode("13812347890", "123456");
+
+        assertThat(ok).isTrue();
+        verify(redisTemplate).execute(any(), anyList(), any(Object[].class));
+        verify(redisTemplate).delete("sms:attempt:13812347890");
+        verify(redisTemplate, never()).delete("sms:code:13812347890");
+    }
+
+    @Test
+    @DisplayName("TOC-049 验证码已被并发消费（Lua 返回 0）→ 校验失败，无法重放")
+    void verifyCode_alreadyConsumed_returnsFalse() {
+        when(valueOps.get("sms:attempt:13812347890")).thenReturn(null);
+        when(valueOps.get("sms:code:13812347890")).thenReturn("123456");
+        when(redisTemplate.execute(any(), anyList(), any(Object[].class))).thenReturn(0L);
+
+        assertThat(service.verifyCode("13812347890", "123456")).isFalse();
     }
 }
