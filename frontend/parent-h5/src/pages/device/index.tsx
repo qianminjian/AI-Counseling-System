@@ -62,6 +62,9 @@ export default function DeviceConfigPage() {
   const [bindCodeExpires, setBindCodeExpires] = useState('')
   // doing/100 G-9：绑定验证码由接口一次性下发 → 页面展示并自动带入（设备端无法获取明文）
   const [bindCode, setBindCode] = useState('')
+  // TOC-UP-037：验证码生成失败时允许手动重试（原来仅能退出页面重进）
+  const [codeRetry, setCodeRetry] = useState(0)
+  const [codeGenerationFailed, setCodeGenerationFailed] = useState(false)
   const [offline] = useState(() => typeof navigator !== 'undefined' && !navigator.onLine)
 
   /** 自检分流（AC-84-01/02）：已绑定 → bound；未找到 → notFound；否则进入配置流程 */
@@ -133,6 +136,7 @@ export default function DeviceConfigPage() {
     if (phase === 'steps' && step === 2) {
       let cancelled = false
       setBindError('')
+      setCodeGenerationFailed(false)
       setBindCode('')
       setCode('')
       const request = isTocMode ? createTocBindCode(deviceCode) : createBindCode(deviceCode)
@@ -142,13 +146,17 @@ export default function DeviceConfigPage() {
           setBindCodeExpires(result.expiresAt)
           setBindCode(result.code)
           setCode(result.code)
+          setCodeGenerationFailed(false)
         })
         .catch(() => {
-          if (!cancelled) setBindError('验证码生成失败，请稍后重试')
+          if (!cancelled) {
+            setCodeGenerationFailed(true)
+            setBindError('验证码生成失败，请稍后重试')
+          }
         })
       return () => { cancelled = true }
     }
-  }, [phase, step, deviceCode, isTocMode])
+  }, [phase, step, deviceCode, isTocMode, codeRetry])
 
   /** 绑定提交（AC-84-10/11/12） */
   const handleBind = useCallback(async () => {
@@ -320,6 +328,18 @@ export default function DeviceConfigPage() {
             />
           </View>
           {bindError && <Text className='device-error'>{bindError}</Text>}
+          {codeGenerationFailed && (
+            <Button
+              className='device-btn'
+              size='mini'
+              onClick={() => {
+                setCodeGenerationFailed(false)
+                setCodeRetry((n) => n + 1)
+              }}
+            >
+              重新生成验证码
+            </Button>
+          )}
           <Button className='device-btn' loading={binding} disabled={binding} onClick={handleBind}>
             确认绑定
           </Button>

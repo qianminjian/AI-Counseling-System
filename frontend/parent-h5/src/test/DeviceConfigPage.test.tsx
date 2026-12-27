@@ -182,6 +182,19 @@ describe('扫码入口页（CFG-002/003/004）', () => {
     expect(await screen.findByText('设备绑定成功！')).toBeTruthy()
   })
 
+  it('TOC-UP-037 toC 绑定验证码生成失败后可重试并重新生成', async () => {
+    sessionStorage.setItem('toc_token', 'toc-jwt')
+    mockedGetDeviceInfo.mockResolvedValue(unboundInfo)
+    mockedCreateTocBindCode.mockRejectedValueOnce(new Error('network'))
+    render(<DeviceConfigPage />)
+    expect(await screen.findByText('验证码生成失败，请稍后重试')).toBeTruthy()
+    expect(mockedCreateTocBindCode).toHaveBeenCalledTimes(1)
+    await userEvent.click(screen.getByText('重新生成验证码'))
+    expect(await screen.findByText(/本次验证码：654321/)).toBeTruthy()
+    expect(mockedCreateTocBindCode).toHaveBeenCalledTimes(2)
+    expect(screen.queryByText('验证码生成失败，请稍后重试')).toBeNull()
+  })
+
   it('toC 绑定提交在途重复点击只发起一次请求（TOC-UP-020）', async () => {
     sessionStorage.setItem('toc_token', 'toc-jwt')
     mockedGetDeviceInfo.mockResolvedValue(unboundInfo)
