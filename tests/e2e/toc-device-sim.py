@@ -314,6 +314,11 @@ def main():
 
         # ---------- 3. 设备上线 ----------
         print("[3] 设备上线（report/online → heartbeat → status → config/pull）")
+        # TOC-UP-038 信任边界：deviceCode 必须与 SN 派生一致，伪造 SN 抢先注册被拒（400，不落库）
+        c.expect_error(lambda: c.request("POST", "/device/report/online", {
+            "deviceCode": device_code, "sn": sn + "-tampered",
+            "firmwareVersion": "sim-0.1.0", "serverUrl": args.base_url,
+        }), "设备码与 SN 不匹配上报被拒（400）", contains="设备码与 SN 不匹配", status=400)
         creds = c.request("POST", "/device/report/online", {
             "deviceCode": device_code, "sn": sn, "firmwareVersion": "sim-0.1.0", "serverUrl": args.base_url,
         })

@@ -78,6 +78,14 @@ public class DeviceService {
         if (sn == null || sn.isBlank()) {
             throw new BizException(ErrorCode.PARAM_INVALID, "设备 SN 缺失");
         }
+        if (sn.length() > 32) {
+            throw new BizException(ErrorCode.PARAM_INVALID, "设备 SN 超长");
+        }
+        // TOC-UP-038 信任边界：首次注册与回连均要求 deviceCode 必须是出厂 SN 的确定性派生值，
+        // 防止仅凭公开 deviceCode 抢先注册/串码（固件预置与模拟器默认均满足该派生关系）
+        if (!DeviceCodeUtil.generate(sn).equals(deviceCode)) {
+            throw new BizException(ErrorCode.PARAM_INVALID, "设备码与 SN 不匹配");
+        }
         Device device = findByCode(deviceCode);
         Instant now = Instant.now();
         if (device == null) {
@@ -104,6 +112,9 @@ public class DeviceService {
             // 否则攻击者可匿名重签 token 后绕过 pullConfig 校验 + 轮换 secret 使真设备失联
             if (!securityService.validateToken(deviceToken, deviceCode)) {
                 throw new BizException(ErrorCode.UNAUTHORIZED, "设备回连需携带有效设备 token");
+            }
+            if (device.getSn() != null && !device.getSn().equals(sn)) {
+                throw new BizException(ErrorCode.PARAM_INVALID, "设备 SN 与登记不一致");
             }
             boolean bound = device.getStatus().equals(Device.STATUS_ONLINE_BOUND);
             Device update = new Device();

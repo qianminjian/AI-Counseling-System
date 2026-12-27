@@ -118,9 +118,43 @@ class DeviceServiceTest {
     void reportOnlineRejectsDuplicateSn() {
         when(deviceMapper.selectOne(any())).thenReturn(null);
         when(deviceMapper.selectCount(any())).thenReturn(1L);
-        assertThatThrownBy(() -> service.reportOnline(deviceCode, "OTHER-SN", "v1", null, null))
+        assertThatThrownBy(() -> service.reportOnline(deviceCode, "BB-2026-000123", "v1", null, null))
                 .isInstanceOf(BizException.class)
                 .hasMessageContaining("SN 已被其他设备码占用");
+    }
+
+    @Test
+    @DisplayName("TOC-UP-038 首次上报要求 deviceCode 与 SN 派生一致（防抢先注册/串码）")
+    void reportOnlineRejectsMismatchedSnAndDeviceCode() {
+        assertThatThrownBy(() -> service.reportOnline(deviceCode, "OTHER-SN", "v1", null, null))
+                .isInstanceOf(BizException.class)
+                .hasMessageContaining("设备码与 SN 不匹配");
+        verify(deviceMapper, never()).insert(any(Device.class));
+        verify(deviceMapper, never()).selectOne(any());
+    }
+
+    @Test
+    @DisplayName("TOC-UP-038 超长 SN 上报被拒绝（避免落库超列长 500）")
+    void reportOnlineRejectsTooLongSn() {
+        String longSn = "SN-" + "x".repeat(40);
+        String code = DeviceCodeUtil.generate(longSn);
+        assertThatThrownBy(() -> service.reportOnline(code, longSn, "v1", null, null))
+                .isInstanceOf(BizException.class)
+                .hasMessageContaining("SN");
+        verify(deviceMapper, never()).insert(any(Device.class));
+    }
+
+    @Test
+    @DisplayName("TOC-UP-038 已存在设备登记 SN 与上报 SN 不一致时拒绝")
+    void reportOnlineRejectsExistingSnMismatch() {
+        Device d = unboundDevice();
+        d.setSn("LEGACY-OTHER-SN");
+        when(deviceMapper.selectOne(any())).thenReturn(d);
+        when(securityService.validateToken(any(), any())).thenReturn(true);
+        assertThatThrownBy(() -> service.reportOnline(deviceCode, "BB-2026-000123", "v1", null, "DVC_VALID"))
+                .isInstanceOf(BizException.class)
+                .hasMessageContaining("SN");
+        verify(deviceMapper, never()).updateById(any(Device.class));
     }
 
     // ===== 心跳与在线判定 =====
@@ -298,7 +332,7 @@ class DeviceServiceTest {
         when(deviceMapper.selectOne(any())).thenReturn(d);
         when(securityService.validateToken(null, deviceCode)).thenReturn(false);
 
-        assertThatThrownBy(() -> service.reportOnline(deviceCode, "SN-1", "v1.0", "https://evil.local", null))
+        assertThatThrownBy(() -> service.reportOnline(deviceCode, "BB-2026-000123", "v1.0", "https://evil.local", null))
                 .isInstanceOf(BizException.class)
                 .hasMessageContaining("token");
     }
@@ -312,7 +346,7 @@ class DeviceServiceTest {
         when(securityService.validateToken("DVC_VALID", deviceCode)).thenReturn(true);
         when(deviceMapper.updateById(any(Device.class))).thenReturn(1);
 
-        service.reportOnline(deviceCode, "SN-1", "v1.1", "https://evil.local", "DVC_VALID");
+        service.reportOnline(deviceCode, "BB-2026-000123", "v1.1", "https://evil.local", "DVC_VALID");
 
         // 捕获 update：serverUrl 不应被改写（保持原值不设置）
         ArgumentCaptor<Device> captor = ArgumentCaptor.forClass(Device.class);
