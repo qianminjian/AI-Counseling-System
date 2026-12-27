@@ -1,6 +1,8 @@
 ## 变更记录
 
 ### 代码与测试
+- fix(device): 2026-12-27 `report/online` 首次注册信任边界加固（TOC-UP-038，DOC-174）：deviceCode 必须等于 DeviceCodeUtil.generate(sn)，校验 SN 长度≤32 与已登记 SN 一致；设备模拟器新增伪造 SN 抢先注册 400 断言；隔离副本红→绿（定向 31 + 后端全量 2646 tests），生产 UAT 模拟器 PASS=64（含新增负向检查）
+- feat(ui): 2026-12-27 AI 生成内容显式标识（TOC-UP-039，DOC-175）：student-h5 聊天 header 持续提示 + AI 消息气泡「AI 生成」；parent-h5 成长观察页 AI 生成提示；teacher-web 摘要/档案 AI 辅助生成标识；隔离副本红→绿，student 78/978、parent 28/285、teacher 35/221 通过；四端构建并部署生产
 - test(toc): 2026-12-27 新增 ToC PostgreSQL 集成复核用例（TOC-INT-001 / DOC-173）：新增 `TocPostgresIntegrationIT`（真实 Spring 事务代理 + 真实 PG）：恢复出厂清空 server_url/解绑、档案清空与更新 0 行、unbind 业务异常不回滚外层事务、隐私全量删除跨表提交、偏好显式置 null；隔离本地 PG15 实跑 5/5 通过（红对照回退 noRollbackFor 复现 UnexpectedRollbackException），后端单测仍 2643 通过；无生产/API/schema 变更；未推送/部署/发布
 - fix(toc): 2026-12-27 ToC 后端事务/验证码/档案更新加固（TOC-UP-032~034，DOC-167~169）：隐私删除解绑事务对 BizException 配置 noRollbackFor（避免跳过失败设备触发 rollback-only/UnexpectedRollbackException）；验证码校验改用 Redis Lua compare-and-delete 原子消费防并发重放/误删新码；档案更新影响 0 行抛 RESOURCE_NOT_FOUND 且跳过影子身份重建；隔离 mktemp 副本红→绿，后端全量 6 模块 2643 测试（0 failures/0 errors/0 skipped）BUILD SUCCESS；无 schema/API 路径变更；未推送/部署/发布
 - fix(parent): 2026-12-27 parent-h5 ToC 档案/设备/绑定页异步状态与失败重试修复（TOC-UP-035~037，DOC-170~172）：toc-profiles 删除在途切换编辑其他档案不误清空新编辑态（editingIdRef）；toc-devices 解绑在途切换其他设备偏好不误关闭新面板（prefOpenRef）；device 配置页验证码生成失败可重新生成重试；隔离 mktemp 副本完全 mock 红测 3 failed/71 passed → 定向 74 + parent-h5 全量 28 文件 285 测试 + tsc + lint(src) + build + 覆盖率四维度 ≥80% 全绿；四端 1546 测试；无后端/API/schema 变更；未推送/部署/发布
@@ -37,6 +39,8 @@
 - feat(test): TEST-006 前后端契约测试三层防线（DOC-058）：L1 ContractOpenApiIT（端点全量入 OpenAPI，5 断言）+ L2 gen-openapi-snapshot.sh（快照 123 paths/93 schemas 入库）+ L3 前端契约测试（schemaValidator 22 + apiContract 26 用例）；修复 MoodCheckResult 契约漂移（effect→toolId/preMood/postMood/delta/level/needsAttention 对齐后端）
 
 ### 文档
+- docs(ops): 2026-12-27 正式发布技术实施/密钥治理/生产运维记录（OPS-REL-001 / DOC-176）：全量四端路由+安全头、字段加密启用与回填（后清库归零）、数据库换新（50 Flyway 迁移、无 UAT 残留）、SSH 低风险加固、UAT PASS=64；云安全组/WAF/异地备份等剩余项记录
+- docs(compliance): 2026-12-27 法务/备案交付件（COMP-DELIV-001 / DOC-177）：compliance/ 下隐私政策/用户协议/儿童规则/法务复核清单草案 + 算法/教育 App/ICP/等保/企业主体清单；AI 非律师角色边界声明
 - docs: 2026-12-26 ToC 本地商用准备补齐报告（TOC-UP-025~031，DOC-160~166，`reports/toc-preference-upsert-race-2026-12-26.md`、`reports/toc-profile-age-exact-integer-2026-12-26.md`、`reports/toc-device-factory-reset-2026-12-26.md`、`reports/toc-auth-send-code-cooldown-2026-12-26.md`、`reports/toc-assessment-missing-profile-race-2026-12-26.md`、`reports/toc-privacy-overview-late-response-2026-12-26.md`、`reports/toc-device-write-transactionality-2026-12-26.md`）+ 同步 TASK-TRACKER、BEACON、design/12、design/05、发布就绪报告、商用准备报告、推进报告与 CHANGELOG
 - docs: 2026-12-26 生产环境技术复建、备份/恢复演练、安全加固与真实环境 UAT 复测记录（OPS-PROD-001，DOC-159，`reports/production-rebuild-ops-2026-12-26.md`）：远程 mindsafe 最新 `2b5039f1` backend/parent-h5 部署 healthy、回滚素材保留；备份卷 mindsafe_dbbackups + cron + 704K 备份校验 + 隔离恢复演练通过；logs/backups 700 等安全加固与外部头/401 核查；UAT smoke 32/32 + 模拟器 PASS=64；root/云/正式审批/数据清洁/异地备份阻塞登记；+ 同步 DEPLOY-GUIDE、design/04、BEACON、TASK-TRACKER、商用/发布就绪报告与 CHANGELOG
 - docs: 2026-12-26 parent-h5 覆盖率门禁本地验证记录（TOC-COV-001，DOC-158，`reports/toc-parent-h5-coverage-verification-2026-12-26.md`）：隔离 mktemp 副本 `vitest run --coverage` 退出 0，Statements 91.39% / Branches 84.87% / Functions 86.93% / Lines 93.98% 均 ≥80%；+ 同步 design/05、TASK-TRACKER、BEACON 与 CHANGELOG

@@ -9,6 +9,7 @@
 > **2026-12-19 更新**：硬件终端实施已暂缓并转入 `design/doing/101_硬件终端_ESP32-S3_后续实施待办与执行手册.md`（HW-001~013 待办与执行手册）；toC 服务端全流程已完善并部署远程 UAT 验证；toC 对话定位升级（儿童陪伴聊天助手 / 成长观察评估 / 分级预警）见 `design/doing/102_toC儿童陪伴聊天助手_升级方案与SPEC.md`（DOC-131）。
 >
 > **2026-12-20 更新（DOC-134）**：项目负责人指令「全面实施 doing/100」，硬件终端待办已启动实施——HW-001~007/010/011 完成（详见 `firmware/esp32-terminal/README.md`、`design/doing/101` 与 `reports/hardware-terminal-implementation-2026-12-20.md`）；ESP-IDF v5.4.5 首次 `idf.py build` 通过（app 1,630,736 B / 4MB factory 61% 余量；merged-binary 0x710000 B；0 工程 warning），宿主单测 63 checks、设备码脚本测试 8/8 通过；**本机无硬件串口设备，HW-008/009/012 真机验证与 E2E-01~13 尚未执行**；设计正文与验收标准不变（AC-TD-01~12 / E2E-01~13 继续作为真机门禁）。
+> **2026-12-27 更新（TOC-UP-038 / DOC-174）**：`report/online` 首次注册信任边界已实施服务端最小加固——首次注册/回连要求 `deviceCode == DeviceCodeUtil.generate(sn)`、SN 长度≤32、已存在设备 `sn` 与登记一致，拦截仅凭公开 deviceCode 的抢先注册/串码；现有固件预置与模拟器默认派生满足兼容。硬件级配对证明/出厂密钥、固件 AI 标识/显式 mode UI 与真机 HW-008/009/012/E2E 仍按负责人要求留待硬件批次统一处理（板卡未到位）。
 
 ---
 
