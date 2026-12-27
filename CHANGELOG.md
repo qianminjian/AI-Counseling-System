@@ -1,6 +1,8 @@
 ## 变更记录
 
 ### 代码与测试
+- fix(toc): 2026-12-27 ToC 后端事务/验证码/档案更新加固（TOC-UP-032~034，DOC-167~169）：隐私删除解绑事务对 BizException 配置 noRollbackFor（避免跳过失败设备触发 rollback-only/UnexpectedRollbackException）；验证码校验改用 Redis Lua compare-and-delete 原子消费防并发重放/误删新码；档案更新影响 0 行抛 RESOURCE_NOT_FOUND 且跳过影子身份重建；隔离 mktemp 副本红→绿，后端全量 6 模块 2643 测试（0 failures/0 errors/0 skipped）BUILD SUCCESS；无 schema/API 路径变更；未推送/部署/发布
+- fix(parent): 2026-12-27 parent-h5 ToC 档案/设备/绑定页异步状态与失败重试修复（TOC-UP-035~037，DOC-170~172）：toc-profiles 删除在途切换编辑其他档案不误清空新编辑态（editingIdRef）；toc-devices 解绑在途切换其他设备偏好不误关闭新面板（prefOpenRef）；device 配置页验证码生成失败可重新生成重试；隔离 mktemp 副本完全 mock 红测 3 failed/71 passed → 定向 74 + parent-h5 全量 28 文件 285 测试 + tsc + lint(src) + build + 覆盖率四维度 ≥80% 全绿；四端 1546 测试；无后端/API/schema 变更；未推送/部署/发布
 - fix(parent): 2026-12-26 ToC 成长观察缺 profileId 旧请求失效与隐私页迟到清单响应防护（TOC-UP-029/030，DOC-164/165）：toc-assessment 缺少 profileId 分支递增请求序号使在途旧请求失效；toc-privacy 删除成功后置 deletedRef 并递增序号忽略迟到/卸载后清单响应；隔离 mktemp 副本完全 mock 红测 2 failed → 定向 67 + parent-h5 全量 28 文件 282 测试 + tsc + lint(src) + build + 覆盖率四维度 ≥80% 全绿；无后端/API/schema 变更；未推送/部署/发布
 - fix(toc): 2026-12-26 ToC 后端并发/校验/设备写一致性加固（TOC-UP-025~028/031，DOC-160~163/166）：设备偏好并发首次保存撞唯一约束回查转显式 SET 更新；档案更新年龄拒绝小数截断与整数溢出回绕；恢复出厂显式 SET server_url=NULL；验证码发送改用 Redis setIfAbsent 原子冷却键并在失败/异常释放；设备解绑/恢复出厂/家庭解绑补齐 @Transactional；隔离 mktemp 副本红→绿，后端全量 6 模块 2639 测试（0 failures/0 errors/0 skipped）BUILD SUCCESS；无 schema/API 路径变更；未推送/部署/发布
 - fix(parent): 2026-12-26 档案页昵称/兴趣长度前端校验与解绑后偏好面板清理（TOC-UP-023/024，DOC-156/157）：`validateTocNickname` 增加 >50 拒绝、新增 `validateTocInterests`（空允许、>500 拒绝对齐后端），保存前校验不提交超长输入；`toc-devices` 解绑当前展开偏好面板设备成功后关闭面板、清空提示、复位加载/保存状态并递增请求序号失效迟到偏好响应；隔离 mktemp 副本完全 mock 红测 6 failed/69 passed → 定向 75 + parent-h5 全量 28 文件 280 测试 + tsc + lint(src) + build 全绿；无后端/API/schema 变更；未推送/部署/发布

@@ -5,12 +5,13 @@
 > 假设：① 商用目标包含 toB 进校与 toC 家庭版（硬件终端按 doing/101 计划纳入，但其真机验证依赖板卡）；② 外部审批等待周期不计入下面的「人日」工程量，单独列在外部依赖与周期中；③ 人日为熟悉项目的一名工程师/产品/法务配合的粗略区间，不含采购成本；④ 未发现独立性能压测/渗透测试报告，相关验收需另行补足（或确认是否由既有 CI/运维报告替代）。
 
 > **2026-12-26 后续执行（DOC-159 / OPS-PROD-001）**：已按负责人指令执行生产环境技术复建、备份卷/cron/隔离恢复演练、安全加固、真实环境 UAT 复测（远程独立项目 `mindsafe` 最新 `2b5039f1` 部署 healthy；备份+恢复演练通过；UAT smoke 32/32 + 模拟器 PASS=64 FAIL=0；回滚素材保留）；root/云安全组/WAF/SSH/全量 nginx 安全头与生产路由、正式发布审批/合规/SMS/加密/硬件门禁、DB 合成残留清理与异地备份仍阻塞/待办；详见 `reports/production-rebuild-ops-2026-12-26.md`。本报告前文为执行前基线快照。
+> **2026-12-27 追加（DOC-167~172 / TOC-UP-032~037）**：继续推进 ToC 本地可完成项——隐私删除解绑事务 `noRollbackFor`、验证码 Lua 原子消费、档案更新并发删除 0 行守卫、档案/设备页异步回调 ref、绑定验证码失败重试；隔离 mktemp 副本红→绿，后端全量 **2643 tests**（0 failures/0 errors/0 skipped）、parent-h5 **28 文件 285 tests** + tsc + lint + build + coverage 四维度 ≥80%（92.43/85.56/87.55/94.88）全绿，四端 **1546 tests**；外部阻塞清单不变。
 
 
 ## 一、本轮结论摘要
 
 1. **产品功能主体已实现，但项目尚不具备直接商用上线条件**：剩余工作主要不是继续堆功能，而是 **外部合规/法务/凭据/硬件/生产环境重建与演练**，以及 **真实数据库/真实设备/生产冒烟等验收验证**。
-2. **本地可安全验证的代码基线整体健康**：隔离副本实跑后端 6 模块 **2639 测试 0 失败（0 errors / 0 skipped，BUILD SUCCESS）**；四端前端合计 **1543 测试通过**（admin 64 / parent-h5 282 / student 976 / teacher 221）+ tsc/build/lint(src) 全通过；parent-h5 覆盖率四维度 ≥80%（Statements 92.07% / Branches 85.21% / Functions 86.99% / Lines 94.66%）；17 个 shell 测试套件历史全部通过；voice-service 56 passed/1 skipped；固件宿主单测 63 checks passed（parent-h5 282 为 TOC-UP-029/030 后最终数；后端 2639 为 TOC-UP-025/026/027/028/031 后最终数）。
+2. **本地可安全验证的代码基线整体健康**：隔离副本实跑后端 6 模块 **2643 测试 0 失败（0 errors / 0 skipped，BUILD SUCCESS）**；四端前端合计 **1546 测试通过**（admin 64 / parent-h5 285 / student 976 / teacher 221）+ tsc/build/lint(src) 全通过；parent-h5 覆盖率四维度 ≥80%（Statements 92.43% / Branches 85.56% / Functions 87.55% / Lines 94.88%）；17 个 shell 测试套件历史全部通过；voice-service 56 passed/1 skipped；固件宿主单测 63 checks passed（parent-h5 285 为 TOC-UP-035~037 后最终数；后端 2643 为 TOC-UP-032~034 后最终数）。
 3. **本机环境限制（不是代码失败，需在 CI/真实环境补验）**：Docker daemon 不可用→未跑 Docker Build Smoke / 真实 PostgreSQL 集成清理演练；tts-service 本地 venv 缺 `dashscope`/`edge-tts`→99 passed/9 failed（环境缺依赖，未联网安装）；真实浏览器/真机硬件 E2E 未执行。
 4. **本轮已在本地安全推进并提交 21 项工作**（全部未推送/未部署/未发布）：
    - **TOC-UP-015**（`105d9a09` + docs `496b635d`）：修复 toC 孩子档案编辑清空年龄/性别/兴趣不落库（前端显式 null + 后端显式 SET）。
@@ -34,6 +35,12 @@
    - **TOC-UP-029**（`0e4c7639` + docs 本次）：parent-h5 成长观察缺少 profileId 分支递增请求序号使在途旧请求失效。
    - **TOC-UP-030**（`0e4c7639` + docs 本次）：parent-h5 隐私控制页删除成功后忽略迟到/卸载后的数据清单响应。
    - **TOC-UP-031**（`d360d707` + docs 本次）：设备解绑/恢复出厂/家庭解绑补齐 `@Transactional` 多写原子性；后端全量 2639 测试、parent-h5 28 文件 282 测试 + tsc + lint + build + coverage 全绿。
+   - **TOC-UP-032**（`ba9df33c` + docs 本次）：隐私删除解绑 `noRollbackFor`，避免跳过失败设备触发 rollback-only/UnexpectedRollbackException。
+   - **TOC-UP-033**（`498a475e` + docs 本次）：验证码校验 Redis Lua compare-and-delete 原子消费防并发重放。
+   - **TOC-UP-034**（`94b6e6a4` + docs 本次）：档案更新并发删除 0 行守卫（RESOURCE_NOT_FOUND 且不重建影子身份）。
+   - **TOC-UP-035**（`65e9ccde` + docs 本次）：parent-h5 `toc-profiles` 删除在途切换编辑其他档案不误清空新编辑态。
+   - **TOC-UP-036**（`65e9ccde` + docs 本次）：parent-h5 `toc-devices` 解绑在途切换其他设备偏好不误关闭新面板。
+   - **TOC-UP-037**（`f3a37b6b` + docs 本次）：设备配置页绑定验证码生成失败展示重试按钮；后端全量 2643 测试、parent-h5 28 文件 285 测试 + tsc/lint/build/coverage 全绿。
 5. **关键路径**：企业主体/法务审定（告知同意、隐私政策、AI 标识与 ToC 口径）→ 等保二级/算法备案/教育 App 备案（外部周期 1-3 月/30-60 工作日）→ 生产环境重建与密钥/凭据（含短信/企微/加密启用决策）→ 恢复演练与生产冒烟/E2E → 发布审批。硬件真机验证与上述部分工作可并行，但依赖板卡到位。
 
 ## 二、本轮隔离基线验证（真实执行证据）
@@ -49,9 +56,9 @@
 
 | 范围 | 结果 | 备注 / 证据 |
 |------|------|-------------|
-| 后端全量单测（`mvn -o test`） | **2639 tests，0 failures，0 errors，0 skipped；BUILD SUCCESS**（common 46 / domain 72 / ai 530 / service 1376 / api 603 / app 12） | 当前最终状态（含 TOC-UP-025/026/027/028/031，较 DOC-147 基线 2633 +6）；基线（改动前）2631；本地无 DB 集成测试（`*IT` 需 Docker/CI PostgreSQL） |
+| 后端全量单测（`mvn -o test`） | **2643 tests，0 failures，0 errors，0 skipped；BUILD SUCCESS**（common 46 / domain 72 / ai 530 / service 1380 / api 603 / app 12） | 当前最终状态（含 TOC-UP-032~034，较 DOC-147 基线 2633 +10）；基线（改动前）2631；本地无 DB 集成测试（`*IT` 需 Docker/CI PostgreSQL） |
 | admin-web vitest | 23 文件 **64 tests passed** | 隔离副本；基线（本轮未改 admin-web） |
-| parent-h5 vitest | 28 文件 **282 tests passed** | 当前最终状态（TOC-UP-029/030 后；DOC-147 基线 266 → TOC-UP-022 274 → TOC-UP-023/024 280 → TOC-UP-029/030 282）；`tsc --noEmit`、`oxlint src`、Taro build 与 `vitest run --coverage` 四维度 ≥80% 全绿 |
+| parent-h5 vitest | 28 文件 **285 tests passed** | 当前最终状态（TOC-UP-035~037 后；DOC-147 基线 266 → TOC-UP-022 274 → TOC-UP-023/024 280 → TOC-UP-029/030 282 → TOC-UP-035~037 285）；`tsc --noEmit`、`oxlint src`、Taro build 与 `vitest run --coverage` 四维度 ≥80% 全绿 |
 | student-h5 vitest | 78 文件 **976 tests passed** | 基线（本轮未改 student-h5） |
 | teacher-web vitest | 35 文件 **221 tests passed** | 基线（本轮未改 teacher-web） |
 | 四端 tsc / build | 全部退出 0 | admin/student/teacher：`tsc` + `vite build`；parent-h5：`tsc --noEmit` + `taro build --type h5`（webpack 5.91.0 compiled with 1 既有体积 warning） |
@@ -210,6 +217,11 @@
 | `d360d707` / 本次 docs | DOC-162 + DOC-166 / TOC-UP-027/031 | 恢复出厂显式清空 server_url + 设备解绑/恢复出厂/家庭解绑事务原子性 | 定向 33 + 后端全量 2639 tests（隔离红→绿） |
 | `e5587e90` / 本次 docs | DOC-163 / TOC-UP-028 | 验证码发送 Redis setIfAbsent 原子冷却键与失败释放 | 定向 17 + 后端全量 2639 tests（隔离红→绿） |
 | `0e4c7639` / 本次 docs | DOC-164 + DOC-165 / TOC-UP-029/030 | 成长观察缺少 profileId 旧请求失效 + 隐私页删除后迟到清单响应防护 | parent-h5 28 文件 282 tests + tsc/lint/build/coverage 全绿（隔离红→绿） |
+| `ba9df33c` / 本次 docs | DOC-167 / TOC-UP-032 | 隐私删除解绑 noRollbackFor（避免跳过失败设备触发 rollback-only） | 定向 65 + 后端全量 2643 tests（隔离红→绿） |
+| `498a475e` / 本次 docs | DOC-168 / TOC-UP-033 | 验证码校验 Redis Lua compare-and-delete 原子消费 | 定向 65 + 后端全量 2643 tests（隔离红→绿） |
+| `94b6e6a4` / 本次 docs | DOC-169 / TOC-UP-034 | 档案更新并发删除 0 行守卫 | 定向 65 + 后端全量 2643 tests（隔离红→绿） |
+| `65e9ccde` / 本次 docs | DOC-170 + DOC-171 / TOC-UP-035/036 | 档案删除在途切换编辑/设备解绑在途切换偏好不误清理 | 定向 74 + parent-h5 28 文件 285 tests + tsc/lint/build/coverage 全绿（隔离红→绿） |
+| `f3a37b6b` / 本次 docs | DOC-172 / TOC-UP-037 | 绑定验证码生成失败展示重试按钮 | 定向 74 + parent-h5 28 文件 285 tests + tsc/lint/build/coverage 全绿（隔离红→绿） |
 
 工作区起始干净（`9e509245`），本轮所有变更已本地提交；无推送、无部署、无发布、未改 `.env`/CI 配置、未触碰生产/真实数据。
 
