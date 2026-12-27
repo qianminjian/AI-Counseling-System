@@ -57,5 +57,5 @@
   - `645eef1f` test(toc) PostgreSQL 集成复核用例；`f479de54` docs(toc) 集成复核记录；
   - `e156836a` fix(device) `report/online` 信任边界；`0f09e8ee` feat(ui) AI 生成内容标识；
   - 以及本报告的 docs 提交与 `deploy/nginx/mindsafe.host.conf`、`compliance/` 交付件提交。
-- 推送/CI 结果：`[待推送后按实际结果更新]`（本报告提交前尚未执行 `git push`；CI 运行状态以实际输出为准）。
+- 推送/CI 结果：已推送至 `origin/main`（`1d92ac3a..8285c536`，共 60 个本地提交）；GitHub Actions CI run `52040357405` **success**（Backend Build & Test / Dependency Vulnerability Scan / Shell Tools Test / 四端 Frontend Build Check / JDK 25 Compile Smoke 全部 success；`Docker Build Smoke` 与 `Python Services Test` 因本次未改 tts/voice 服务而 skipped）。Backend Build & Test 在 CI PostgreSQL+Redis 服务上执行了 `mvn verify`，包含新增 `TocPostgresIntegrationIT`。
 - 正式发布审批：负责人已给出实施授权；生产变更与验证结果如上；但合规/备案/法务审定仍须完成后方可对外正式商用，不得以本轮技术上线替代法律审批。
