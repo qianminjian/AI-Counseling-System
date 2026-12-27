@@ -295,6 +295,29 @@ describe('toC 家庭档案页（TOC-002）', () => {
     await waitFor(() => expect(screen.queryByText('保存修改')).not.toBeInTheDocument())
   })
 
+  it('TOC-UP-035 删除在途时切换到编辑其他档案，删除完成不误清空新编辑态', async () => {
+    mockList.mockResolvedValueOnce([
+      { profileId: 'p1', familyAccountId: 'f1', nickname: '小明', age: 8, interests: '恐龙,画画' },
+      { profileId: 'p2', familyAccountId: 'f1', nickname: '小红', age: 6 },
+    ])
+    let resolveDelete: () => void = () => {}
+    mockDelete.mockImplementationOnce(() => new Promise<void>((resolve) => { resolveDelete = resolve }))
+    render(<TocProfilesPage />)
+    await screen.findByText('小明')
+    fireEvent.click(screen.getAllByText('编辑')[0])
+    fireEvent.click(screen.getAllByText('删除')[0])
+    fireEvent.click(screen.getAllByText('编辑')[1])
+    expect(screen.getByText('保存修改')).toBeInTheDocument()
+    expect((screen.getAllByPlaceholderText('孩子昵称（必填）')[0] as HTMLInputElement).value).toBe('小红')
+    await act(async () => {
+      resolveDelete()
+      await Promise.resolve()
+    })
+    await waitFor(() => expect(mockDelete).toHaveBeenCalledWith('p1'))
+    expect(screen.getByText('保存修改')).toBeInTheDocument()
+    expect((screen.getAllByPlaceholderText('孩子昵称（必填）')[0] as HTMLInputElement).value).toBe('小红')
+  })
+
   it('列表刷新：迟到的旧列表响应不覆盖较新结果（TOC-UP-016）', async () => {
     let resolveSecond: (value: unknown) => void = () => {}
     mockList
@@ -431,6 +454,36 @@ describe('toC 家庭设备页（TOC-003）', () => {
     expect(await screen.findByText('音量（0-100）：60')).toBeInTheDocument()
     fireEvent.click(screen.getByText('解绑'))
     await waitFor(() => expect(screen.queryByText('音量（0-100）：60')).not.toBeInTheDocument())
+  })
+
+  it('TOC-UP-036 解绑在途时切换打开其他设备偏好，解绑完成不误关闭新面板', async () => {
+    mockListDevices
+      .mockResolvedValueOnce([
+        { deviceCode: 'DEV_A', deviceType: 'desk_toy', status: 'ONLINE_BOUND', online: true },
+        { deviceCode: 'DEV_B', deviceType: 'desk_toy', status: 'ONLINE_BOUND', online: true },
+      ])
+      .mockResolvedValueOnce([
+        { deviceCode: 'DEV_B', deviceType: 'desk_toy', status: 'ONLINE_BOUND', online: true },
+      ])
+    mockGetPrefs
+      .mockResolvedValueOnce({ deviceCode: 'DEV_A', volume: 60, voicePersona: 'xiaoxing', dialoguePref: 'gentle' })
+      .mockResolvedValueOnce({ deviceCode: 'DEV_B', volume: 80, voicePersona: 'bobo', dialoguePref: 'energetic' })
+    let resolveUnbind!: () => void
+    mockUnbind.mockImplementationOnce(() => new Promise<void>((resolve) => { resolveUnbind = resolve }))
+    render(<TocDevicesPage />)
+    await screen.findByText('DEV_A')
+    fireEvent.click(screen.getAllByText('偏好')[0])
+    expect(await screen.findByText('音量（0-100）：60')).toBeInTheDocument()
+    fireEvent.click(screen.getAllByText('解绑')[0])
+    fireEvent.click(screen.getAllByText('偏好')[1])
+    expect(await screen.findByText('音量（0-100）：80')).toBeInTheDocument()
+    await act(async () => {
+      resolveUnbind()
+      await Promise.resolve()
+    })
+    await waitFor(() => expect(mockUnbind).toHaveBeenCalledWith('DEV_A'))
+    expect(screen.getByText('音量（0-100）：80')).toBeInTheDocument()
+    expect(screen.queryByText('正在加载偏好…')).not.toBeInTheDocument()
   })
 
   it('绑定新设备：输入合法 11 位设备码后跳转绑定页', async () => {

@@ -46,6 +46,8 @@ export default function TocDevicesPage() {
   const [unbindingCode, setUnbindingCode] = useState('')
   const unbindingCodesRef = useRef<Set<string>>(new Set())
   const loadSeqRef = useRef(0)
+  // TOC-UP-036：解绑在途时用户可能已切换展开其他设备偏好，完成回调需读取最新展开设备
+  const prefOpenRef = useRef('')
   // 绑定新设备入口（手动输入 11 位设备码）
   const [showBindEntry, setShowBindEntry] = useState(false)
   const [deviceCodeInput, setDeviceCodeInput] = useState('')
@@ -72,8 +74,9 @@ export default function TocDevicesPage() {
     setError('')
     try {
       await tocUnbindDevice(deviceCode)
-      if (prefOpen === deviceCode) {
+      if (prefOpenRef.current === deviceCode) {
         prefRequestSeq.current += 1
+        prefOpenRef.current = ''
         setPrefOpen('')
         setPrefMsg('')
         setPrefLoadState('loading')
@@ -123,11 +126,13 @@ export default function TocDevicesPage() {
     prefRequestSeq.current += 1
     const requestSeq = prefRequestSeq.current
     setSaving(false)
-    if (prefOpen === deviceCode) {
+    if (prefOpenRef.current === deviceCode) {
+      prefOpenRef.current = ''
       setPrefOpen('')
       setPrefMsg('')
       return
     }
+    prefOpenRef.current = deviceCode
     setPrefOpen(deviceCode)
     setPrefMsg('')
     setPrefLoadState('loading')

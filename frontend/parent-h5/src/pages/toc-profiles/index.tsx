@@ -36,6 +36,8 @@ export default function TocProfilesPage() {
   const savingRef = useRef(false)
   const deletingIdsRef = useRef<Set<string>>(new Set())
   const loadSeqRef = useRef(0)
+  // TOC-UP-035：删除在途时用户可能已切换到编辑另一档案，完成回调需以最新编辑态判断是否清理表单
+  const editingIdRef = useRef('')
 
   const GENDER_OPTIONS = [
     { value: 'MALE', label: '男孩' },
@@ -95,6 +97,7 @@ export default function TocProfilesPage() {
       setAge('')
       setGender('')
       setInterests('')
+      editingIdRef.current = ''
       setEditingId('')
       void load()
     } catch (e) {
@@ -107,6 +110,7 @@ export default function TocProfilesPage() {
 
   const handleEdit = (p: TocChildProfile) => {
     if (deletingIdsRef.current.has(p.profileId)) return
+    editingIdRef.current = p.profileId
     setEditingId(p.profileId)
     setNickname(p.nickname)
     setAge(p.age ? String(p.age) : '')
@@ -121,7 +125,8 @@ export default function TocProfilesPage() {
     setError('')
     try {
       await deleteTocProfile(profileId)
-      if (editingId === profileId) {
+      if (editingIdRef.current === profileId) {
+        editingIdRef.current = ''
         setEditingId('')
         setNickname('')
         setAge('')
