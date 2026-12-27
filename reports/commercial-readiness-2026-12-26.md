@@ -17,6 +17,7 @@
 > **2026-12-27 追加（TOC-UP-046/047，DOC-188）**：parent-h5 校园家长端本地代码审查修复——同意管理页撤回在途 `withdrawingRef` 防重入/撤回中禁用取消与切换孩子；登录注册页提交 `submittingRef` 同步防重（覆盖 `onClick` 与 form `onSubmit` 双路径及快速双击）；隔离副本红 2 failed→定向 37 + parent-h5 全量 28 文件 293 测试 + tsc/lint/build/coverage 四维 ≥80%（92.75/85.81/88.15/95.20）全绿；四端 1556 测试；无后端/API/schema 变更；本地提交未推送。
 > **2026-12-27 追加（TOC-048，DOC-189）**：校园家长端家庭码注册安全修复——已注册手机号追加绑定新孩子必须校验原密码（修复仅凭同租户家庭码+已注册手机号+任意密码接管既有家长账号的高危缺陷）；并发注册/追加绑定唯一约束冲突转业务错误（原 500）；红 3 failures/13→绿 13/13，后端全量 2664 tests 0 failures/0 errors/0 skipped；新增 `ParentAuthFlowIT`（HTTP+真实 PG）1/1 + 负向对照复现 200 失败 + 三 IT 同库 10/10；无 schema/API 变更；本地提交未推送。
 > **2026-12-27 部署（OPS-REL-003，DOC-190）**：按负责人批准推送 `90546567`/`0dc54223`（CI run 52102904477 success：ParentAuthFlowIT 1/1、failsafe IT 44、覆盖率 91%/90%）并部署生产——backend 新镜像 `sha256:6850101e` healthy（加密启用、回填 total=0）+ parent-h5 `0c2d2ce0`（24 文件 md5 一致）；生产定向验证：首次注册 200→错误密码 400/10002 不签发 token 不绑定→原密码追加第二孩 200 同一 parentId，临时数据清理恢复基线（parent_accounts=0/links=0/users=4）；回滚素材保留；详见 `reports/production-deploy-parent-auth-2026-12-27.md`。
+> **2026-12-27 追加（TOC-049，DOC-191）**：toB 手机验证码服务并发原子性加固——`PhoneVerificationService.sendCode` 改 Redis `setIfAbsent` 原子抢占 60s 冷却键并失败释放；`verifyCode` 改 Lua compare-and-delete 原子消费；红 3 failures+2 errors/9→9/9，后端全量 2669 tests 0 failures/0 errors/0 skipped；新增 `PhoneVerificationRedisIT`（真实 Redis 7 + 隔离 PG15）3/3，与 `GuardianConsentFlowIT` 同批 9/9；无 schema/API 变更；隔离资源已清理；本地提交未推送。
 
 
 ## 一、本轮结论摘要
