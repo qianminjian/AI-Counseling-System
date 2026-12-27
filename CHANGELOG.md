@@ -1,6 +1,7 @@
 ## 变更记录
 
 ### 代码与测试
+- feat(ops): 2026-12-27 异机加密备份与定期恢复演练（OPS-BACKUP-001 / DOC-178）：新增 `scripts/offsite-backup.sh`（SSH 拉取最新已验证 DB dump + ENCRYPTION_* 配置，GPG AES-256 流式加密/不落盘明文，SHA-256 校验，Keychain 口令，保留 14 份）、`scripts/offsite-restore-drill.sh`（远端 `--network none` pgvector/pg16 隔离恢复并校验 Flyway=50 与计数）及 launchd 模板；本机每日 03:20 备份、每月 1 日 04:30 演练已加载并实测 exit 0；首次加密备份 `mindsafe_20261227_101750.dump.gpg` 与密钥配置备份已生成，恢复演练 PASS
 - fix(device): 2026-12-27 `report/online` 首次注册信任边界加固（TOC-UP-038，DOC-174）：deviceCode 必须等于 DeviceCodeUtil.generate(sn)，校验 SN 长度≤32 与已登记 SN 一致；设备模拟器新增伪造 SN 抢先注册 400 断言；隔离副本红→绿（定向 31 + 后端全量 2646 tests），生产 UAT 模拟器 PASS=64（含新增负向检查）
 - feat(ui): 2026-12-27 AI 生成内容显式标识（TOC-UP-039，DOC-175）：student-h5 聊天 header 持续提示 + AI 消息气泡「AI 生成」；parent-h5 成长观察页 AI 生成提示；teacher-web 摘要/档案 AI 辅助生成标识；隔离副本红→绿，student 78/978、parent 28/285、teacher 35/221 通过；四端构建并部署生产
 - test(toc): 2026-12-27 新增 ToC PostgreSQL 集成复核用例（TOC-INT-001 / DOC-173）：新增 `TocPostgresIntegrationIT`（真实 Spring 事务代理 + 真实 PG）：恢复出厂清空 server_url/解绑、档案清空与更新 0 行、unbind 业务异常不回滚外层事务、隐私全量删除跨表提交、偏好显式置 null；隔离本地 PG15 实跑 5/5 通过（红对照回退 noRollbackFor 复现 UnexpectedRollbackException），后端单测仍 2643 通过；无生产/API/schema 变更；未推送/部署/发布
@@ -39,6 +40,7 @@
 - feat(test): TEST-006 前后端契约测试三层防线（DOC-058）：L1 ContractOpenApiIT（端点全量入 OpenAPI，5 断言）+ L2 gen-openapi-snapshot.sh（快照 123 paths/93 schemas 入库）+ L3 前端契约测试（schemaValidator 22 + apiContract 26 用例）；修复 MoodCheckResult 契约漂移（effect→toolId/preMood/postMood/delta/level/needsAttention 对齐后端）
 
 ### 文档
+- docs(ops): 2026-12-27 异机加密备份与恢复演练记录（OPS-BACKUP-001 / DOC-178，`reports/offsite-encrypted-backup-2026-12-27.md`）：备份/演练结果、使用与灾备恢复命令、launchd/Keychain/TCC 路径调整与限制；更新 OPS-REL-001 异地备份状态
 - docs(ops): 2026-12-27 正式发布技术实施/密钥治理/生产运维记录（OPS-REL-001 / DOC-176）：全量四端路由+安全头、字段加密启用与回填（后清库归零）、数据库换新（50 Flyway 迁移、无 UAT 残留）、SSH 低风险加固、UAT PASS=64；云安全组/WAF/异地备份等剩余项记录
 - docs(compliance): 2026-12-27 法务/备案交付件（COMP-DELIV-001 / DOC-177）：compliance/ 下隐私政策/用户协议/儿童规则/法务复核清单草案 + 算法/教育 App/ICP/等保/企业主体清单；AI 非律师角色边界声明
 - docs: 2026-12-26 ToC 本地商用准备补齐报告（TOC-UP-025~031，DOC-160~166，`reports/toc-preference-upsert-race-2026-12-26.md`、`reports/toc-profile-age-exact-integer-2026-12-26.md`、`reports/toc-device-factory-reset-2026-12-26.md`、`reports/toc-auth-send-code-cooldown-2026-12-26.md`、`reports/toc-assessment-missing-profile-race-2026-12-26.md`、`reports/toc-privacy-overview-late-response-2026-12-26.md`、`reports/toc-device-write-transactionality-2026-12-26.md`）+ 同步 TASK-TRACKER、BEACON、design/12、design/05、发布就绪报告、商用准备报告、推进报告与 CHANGELOG

@@ -48,7 +48,7 @@
 - **真实环境 UAT 模拟器**（在重置数据库前、最新代码 + 加密启用状态下执行，随后重置清库）：`tests/e2e/toc-device-sim.py --base-url https://yun.gxjugu.com` **PASS=64 FAIL=0**；含新增「设备码与 SN 不匹配上报被拒（400）」检查通过；覆盖注册/刷新、设备上线/多孩/续期/隐私删除/真实 LLM/语音等。
 - **SSH 加固（已执行低风险项）**：备份 `/etc/ssh/sshd_config.bak-20261227`；生效设置 `MaxAuthTries 3`、`LoginGraceTime 30`、`X11Forwarding no`、`AllowAgentForwarding no`、`ClientAliveInterval 300`、`ClientAliveCountMax 2`、`PermitEmptyPasswords no`；`sshd -t` 通过并 reload。**未改** `PasswordAuthentication yes`/`PermitRootLogin yes`：共享服务器存在多个登录用户（cloud-user/kingbase/mysql/foxnic/mindsafe/AiDesign）且 root 有 15 个授权 key，单方面关密码/root 登录可能造成他方锁死，需负责人/云管理员协调后再收敛。
 - **云安全组/WAF/云安全中心：未执行**。服务器上无阿里云 CLI/控制台凭据（`~/.aliyun` 不存在、无 aliyun 命令），root 主机权限无法修改云控制台安全组/WAF；需负责人在阿里云控制台操作：仅放行 80/443 与受限来源 22、核查 3306/3307/6379/5901/54321 等公网监听是否必须暴露、启用 WAF/云安全中心、限制 SSH 来源 IP。
-- **异地备份（负责人询问「不需要做，代码已经 git 保护，是否可以？」）**：**不完全可以**。Git 只能保护代码（且需推送远端；本轮已/将推送 origin），不能保护数据库业务数据、`.env` 密钥、上传/生成内容；当前仅有服务器本地备份卷+cron+已做恢复演练。按负责人决定本轮未配置异地备份，登记为**风险接受**；最低建议：至少把 `ENCRYPTION_KEY` 与周期 DB dump 离线/异机加密保存并定期恢复演练，否则单机故障/勒索可能同时丢数据与密钥。
+- **异地备份（负责人询问「不需要做，代码已经 git 保护，是否可以？」）**：**不完全可以**。Git 只能保护代码（且需推送远端；本轮已/将推送 origin），不能保护数据库业务数据、`.env` 密钥、上传/生成内容；当前仅有服务器本地备份卷+cron+已做恢复演练。负责人随后回复「按建议执行」，已于同日实施最低限度异机加密备份与定期恢复演练（OPS-BACKUP-001 / DOC-178，见 `reports/offsite-encrypted-backup-2026-12-27.md`，原风险接受登记已被该执行覆盖）；最低建议：至少把 `ENCRYPTION_KEY` 与周期 DB dump 离线/异机加密保存并定期恢复演练，否则单机故障/勒索可能同时丢数据与密钥。
 - **未改/仍阻塞**：真实短信仍为 `SMS_PROVIDER=logging`（凭证/模板/法务待提供）；WECOM 为空；硬件真机 HW-008/009/012 与 E2E 待板卡、固件 AI 标识/显式 mode 待硬件批次；云安全组/WAF、SSH 密码登录收敛待云管理员/负责人；企业主体/ICP/等保/算法/教育 App 备案见 `compliance/`（待律师/主体完成）；离线密钥备份与轮换演练待负责人；CI 结果见 §七。
 
 ## 七、代码推送与 CI 状态

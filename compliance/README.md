@@ -26,6 +26,8 @@
 - AI 生成内容显式标识（学生端聊天 header/消息气泡、家长端成长观察、教师端摘要与档案）已实现，详见 `compliance/legal/ai-generated-content-labeling.md` 与提交 `0f09e8ee`。
 - 数据安全与删除：字段加密、隐私删除（TocDataEraser）、RBAC/租户隔离、审计日志、备份与恢复演练已有代码/记录；等保证据索引见 `security/mlps-level2-readiness-checklist.md`。
 
+- 异机加密备份与定期恢复演练：2026-12-27 已实施（OPS-BACKUP-001 / DOC-178，`reports/offsite-encrypted-backup-2026-12-27.md`），含 DB dump 与 `ENCRYPTION_*` 密钥配置异机加密、每日/每月 launchd 与恢复演练。
+
 ## 三、仍需负责人/律师/外部机构完成（AI 不能代办或决策）
 
 1. 填写并审定全部法律文本中的主体信息、联系方式、生效日期、业务范围与免责/责任限制表述（律师意见书）。
