@@ -102,4 +102,23 @@ public class TocDeviceService {
     public List<Map<String, Object>> listDevices(UUID familyAccountId) {
         return deviceService.listDevices(DeviceBinding.BIND_TYPE_FAMILY, familyAccountId);
     }
+
+    /**
+     * 家庭设备偏好保存（TOC-UP-041）：写入前校验家庭归属，写入后再次校验；
+     * 若写入期间设备被并发解绑，清理刚写入的偏好并返回业务异常，避免解绑后残留孤儿偏好。
+     */
+    public Map<String, Object> setPreferences(UUID familyAccountId, String deviceCode,
+                                              Integer volume, String voicePersona, String dialoguePref) {
+        requireFamilyDevice(familyAccountId, deviceCode);
+        Map<String, Object> result = preferenceService.setPreferences(
+                familyAccountId, deviceCode, volume, voicePersona, dialoguePref);
+        try {
+            requireFamilyDevice(familyAccountId, deviceCode);
+        } catch (BizException e) {
+            // 写入期间设备被并发解绑：清理本次写入的偏好，防止解绑后残留孤儿偏好/跨家庭残留
+            preferenceService.deletePreferences(familyAccountId, deviceCode);
+            throw e;
+        }
+        return result;
+    }
 }

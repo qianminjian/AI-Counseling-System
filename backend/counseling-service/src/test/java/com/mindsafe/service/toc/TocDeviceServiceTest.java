@@ -119,6 +119,42 @@ class TocDeviceServiceTest {
     }
 
     @Test
+    @DisplayName("TOC-UP-041 setPreferences：归属校验 + 保写入 + 写入后再次校验")
+    void setPreferencesDelegatesAndRechecksOwnership() {
+        Device device = new Device();
+        device.setDeviceId(UUID.randomUUID());
+        device.setDeviceCode(deviceCode);
+        when(deviceMapper.selectOne(any())).thenReturn(device);
+        when(bindingMapper.selectCount(any())).thenReturn(1L);
+        when(preferenceService.setPreferences(familyAccountId, deviceCode, 60, "bobo", "gentle"))
+                .thenReturn(Map.of("volume", 60));
+
+        var result = service.setPreferences(familyAccountId, deviceCode, 60, "bobo", "gentle");
+
+        assertThat(result.get("volume")).isEqualTo(60);
+        verify(bindingMapper, org.mockito.Mockito.times(2)).selectCount(any());
+        verify(preferenceService).setPreferences(familyAccountId, deviceCode, 60, "bobo", "gentle");
+    }
+
+    @Test
+    @DisplayName("TOC-UP-041 setPreferences：写入期间设备被并发解绑 → 清理偏好并拒绝")
+    void setPreferencesCleansUpWhenUnbindRaceDetected() {
+        Device device = new Device();
+        device.setDeviceId(UUID.randomUUID());
+        device.setDeviceCode(deviceCode);
+        when(deviceMapper.selectOne(any())).thenReturn(device);
+        when(bindingMapper.selectCount(any())).thenReturn(1L, 0L);
+        when(preferenceService.setPreferences(familyAccountId, deviceCode, null, null, null))
+                .thenReturn(new java.util.HashMap<>());
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(
+                        () -> service.setPreferences(familyAccountId, deviceCode, null, null, null))
+                .isInstanceOf(com.mindsafe.common.exception.BizException.class)
+                .hasMessageContaining("不属于当前家庭");
+        verify(preferenceService).deletePreferences(familyAccountId, deviceCode);
+    }
+
+    @Test
     @DisplayName("TOC-UP-031 unbind 声明 @Transactional（解绑 + 偏好清理原子性）")
     void unbindIsTransactional() throws Exception {
         org.assertj.core.api.Assertions.assertThat(

@@ -52,7 +52,6 @@ public class TocPreferenceController {
             throw new BizException(ErrorCode.PARAM_INVALID, "请求体不能为空");
         }
         UUID familyAccountId = accountId(auth);
-        tocDeviceService.requireFamilyDevice(familyAccountId, deviceCode);
         Integer volume;
         try {
             volume = body.get("volume") == null ? null : Integer.parseInt(String.valueOf(body.get("volume")));
@@ -62,7 +61,7 @@ public class TocPreferenceController {
         String voicePersona = body.get("voicePersona") == null ? null : String.valueOf(body.get("voicePersona"));
         String dialoguePref = body.get("dialoguePref") == null ? null : String.valueOf(body.get("dialoguePref"));
         try {
-            return ApiResponse.ok(preferenceService.setPreferences(
+            return ApiResponse.ok(tocDeviceService.setPreferences(
                     familyAccountId, deviceCode, volume, voicePersona, dialoguePref));
         } catch (IllegalArgumentException e) {
             throw new BizException(ErrorCode.PARAM_INVALID, e.getMessage());
