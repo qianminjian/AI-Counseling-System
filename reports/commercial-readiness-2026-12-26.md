@@ -11,6 +11,7 @@
 > **2026-12-27 后续（OPS-BACKUP-001 / DOC-178）**：负责人回复「按建议执行」后已实施异机加密备份（DB dump + ENCRYPTION_*，GPG AES-256/Keychain/SHA-256 校验，本机每日 launchd）与每月离线恢复演练（flyway=50/计数 PASS，launchd exit 0）；详见 `reports/offsite-encrypted-backup-2026-12-27.md`。
 > **2026-12-27 追加（TOC-UP-040/041，DOC-179/180）**：本地可完成项——观察合并乐观版本+重试、偏好保存/解绑并发防残留；隔离副本红→绿，后端全量 **2650 tests**（0 failures/0 errors/0 skipped）、本地 PG15 集成 **6/6**；无 schema/API 变更；本地提交未推送/未部署（待批准）。
 > **2026-12-27 追加（TOC-INT-002，DOC-181）**：真实 Redis 集成复核——`TocRedisIntegrationIT` 3/3 在隔离 PG15 + 临时隔离 Redis7 容器（SSH 隧道）通过，验证 TOC-UP-028/033 真实 Redis 行为；资源已清理；本地提交未推送。
+> **2026-12-27 追加（TOC-UP-042/043，DOC-182/183）**：档案页保存在途切换编辑误清空/保存删除竞态修复（parent-h5 287 测试）；认证限流 Lua 原子 INCR+EXPIRE（后端 2651 单测、真实 Redis 集成 4/4、PG 集成 6/6）；本地提交未推送。
 
 
 ## 一、本轮结论摘要
