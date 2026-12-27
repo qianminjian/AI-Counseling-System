@@ -1,6 +1,7 @@
 ## 变更记录
 
 ### 代码与测试
+- release(ops): 2026-12-27 推送 TOC-UP-040~045 并部署生产（OPS-REL-002，DOC-186）：本地 11 个提交推送 origin/main（f9d630c7..9a6eee5d），CI run 52093967270 success（Backend Build & Test 含 TocPostgresIntegrationIT 7/7 + TocRedisIntegrationIT 4/4，failsafe IT 41 全过，覆盖率 91%/90%）；生产回滚保护（镜像 tag `mindsafe/backend:local-pre-tocenc-20261227`、parent-h5 旧 dist tar、DB dump `mindsafe_20261227_182328.dump` 校验通过）后远程构建新 backend 容器 healthy（`sha256:386b0e22`；字段加密启用 activeKeyVersion=1；启动回填 total=0）并上传 parent-h5（24 文件 md5 一致）；外部路由/安全头/chunk 一致；生产 toC 定向验证：注册成功→登录成功返回 token（P0 修复点）→重复注册 400「该手机号已注册，请直接登录」→库内手机号 `v1d:` 确定性密文，合成账号已删除（计数 0）；报告 `reports/production-deploy-toc-fixes-2026-12-27.md`
 - fix(parent): 2026-12-27 toC 登录页验证码迟到响应与手机号切换状态修复（TOC-UP-045，DOC-185）：发送验证码在途修改手机号或页面卸载后旧响应不显示回显/不启动倒计时/不覆盖错误；修改手机号清空旧回显与倒计时；隔离副本红 3 failed→定向 78 + parent-h5 全量 28 文件 290 测试 + tsc + lint(src) + build + coverage 四维 ≥80% 全绿；四端 1553 测试；本地提交未推送
 - fix(toc): 2026-12-27 启用字段加密后 toC 手机号等值检索失效修复（TOC-UP-044，DOC-184）：`FieldEncryptionService.encryptDeterministic`（`v1d:` 格式，HMAC 派生确定性 IV）用于 `toc_family_accounts.phone`，`TocAuthService` 注册/登录改用确定性密文；`EncryptionBackfillService` 将明文/历史随机 IV 手机号密文启动归一化为确定性密文（幂等、不可解密保持原样）；`decrypt`/`reEncrypt` 兼容两种格式；隔离副本红 2 failures→单测定向 50 + 后端全量 2661 tests + 真实 PG IT 7/7 + Redis IT 4/4；无 schema/API 变更；本地提交未推送
 - fix(parent): 2026-12-27 ToC 档案页保存在途切换编辑态误清空与保存/删除竞态（TOC-UP-042，DOC-182）：保存完成仅在仍为本次提交编辑/新建态时重置表单；保存当前编辑档案在途时忽略其删除点击；隔离副本红 2 failed/62 passed → 定向 64 + parent-h5 全量 28 文件 287 测试 + tsc + lint(src) + build + coverage 全绿；四端 1550 测试；本地提交未推送

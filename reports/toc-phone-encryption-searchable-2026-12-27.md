@@ -1,7 +1,7 @@
 # toC 启用字段加密后手机号等值检索修复（2026-12-27，DOC-184 / TOC-UP-044）
 
 > 任务来源：负责人「继续推进 ToC 剩余可本地完成的商用准备项」；审查 COMP-008 字段加密启用后的 toC 登录/注册链路，发现并修复随机 IV 加密导致手机号等值检索失效的 P0 缺陷，按隔离边界先红后绿并用真实 PostgreSQL 复核。
-> 范围：`FieldEncryptionService`、`EncryptedFieldRegistry`、`EncryptionBackfillService`、`TocAuthService` 及对应单测/IT；**无 schema 迁移/API 路径/`.env`/密钥变更**；未推送、未部署、未发布、未访问生产或真实数据。
+> 范围：`FieldEncryptionService`、`EncryptedFieldRegistry`、`EncryptionBackfillService`、`TocAuthService` 及对应单测/IT；**无 schema 迁移/API 路径/`.env`/密钥变更**；修复阶段未推送/部署（2026-12-27 负责人批准后已推送并部署生产，见 DOC-186 `reports/production-deploy-toc-fixes-2026-12-27.md`）。
 
 ## 一、缺陷与证据（修复前）
 
@@ -52,7 +52,7 @@
 
 ## 五、限制
 
-- 本地提交，未推送 CI（CI 推送后将在 `mvn verify` 执行新增 PG/Redis IT）；未部署生产。**在部署前，已启用加密的生产环境 toC 登录仍受该缺陷影响**（生产仍运行上一已验证版本，需负责人批准推送与部署）。
+- **已推送并部署生产**（OPS-REL-002 / DOC-186，2026-12-27）：CI run `52093967270` success（含新增 PG IT 7/7 与 Redis IT 4/4）；生产新镜像 `sha256:386b0e22` healthy，启动日志 `字段加密服务初始化: 已启用, activeKeyVersion=1`、回填 `total=0`；生产定向验证注册→登录返回 token→重复注册被拒（400/10002）PASS，库内手机号前缀 `v1d:`，合成测试账号已清理（计数 0）；详见 `reports/production-deploy-toc-fixes-2026-12-27.md`。
 - 未做生产数据核查（无权限且未访问）；未验证密钥轮换全流程（仅单测 reEncrypt 保持确定性）。
 - 确定性加密在单密钥版本内等值；跨密钥版本依赖启动回填归一化。
 

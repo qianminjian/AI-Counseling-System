@@ -1,7 +1,7 @@
 # parent-h5 toC 登录页迟到验证码响应与手机号切换状态修复（2026-12-27，DOC-185 / TOC-UP-045）
 
 > 任务来源：负责人「继续推进 ToC 剩余可本地完成的商用准备项」；审查 parent-h5 toC 登录页发送验证码异步回调与手机号变更状态，按隔离边界先红后绿修复。
-> 范围：`frontend/parent-h5/src/pages/toc-login/index.tsx` 与 `src/test/toc.test.tsx`；无后端/API/schema 变更；未推送、未部署、未发布。
+> 范围：`frontend/parent-h5/src/pages/toc-login/index.tsx` 与 `src/test/toc.test.tsx`；无后端/API/schema 变更；修复阶段未推送/部署（2026-12-27 负责人批准后已随 OPS-REL-002 推送并部署生产，见 DOC-186 `reports/production-deploy-toc-fixes-2026-12-27.md`）。
 
 ## 一、缺陷与证据（修复前）
 
