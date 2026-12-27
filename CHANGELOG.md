@@ -1,6 +1,7 @@
 ## 变更记录
 
 ### 代码与测试
+- test(toc): 2026-12-27 新增 ToC PostgreSQL 集成复核用例（TOC-INT-001 / DOC-173）：新增 `TocPostgresIntegrationIT`（真实 Spring 事务代理 + 真实 PG）：恢复出厂清空 server_url/解绑、档案清空与更新 0 行、unbind 业务异常不回滚外层事务、隐私全量删除跨表提交、偏好显式置 null；隔离本地 PG15 实跑 5/5 通过（红对照回退 noRollbackFor 复现 UnexpectedRollbackException），后端单测仍 2643 通过；无生产/API/schema 变更；未推送/部署/发布
 - fix(toc): 2026-12-27 ToC 后端事务/验证码/档案更新加固（TOC-UP-032~034，DOC-167~169）：隐私删除解绑事务对 BizException 配置 noRollbackFor（避免跳过失败设备触发 rollback-only/UnexpectedRollbackException）；验证码校验改用 Redis Lua compare-and-delete 原子消费防并发重放/误删新码；档案更新影响 0 行抛 RESOURCE_NOT_FOUND 且跳过影子身份重建；隔离 mktemp 副本红→绿，后端全量 6 模块 2643 测试（0 failures/0 errors/0 skipped）BUILD SUCCESS；无 schema/API 路径变更；未推送/部署/发布
 - fix(parent): 2026-12-27 parent-h5 ToC 档案/设备/绑定页异步状态与失败重试修复（TOC-UP-035~037，DOC-170~172）：toc-profiles 删除在途切换编辑其他档案不误清空新编辑态（editingIdRef）；toc-devices 解绑在途切换其他设备偏好不误关闭新面板（prefOpenRef）；device 配置页验证码生成失败可重新生成重试；隔离 mktemp 副本完全 mock 红测 3 failed/71 passed → 定向 74 + parent-h5 全量 28 文件 285 测试 + tsc + lint(src) + build + 覆盖率四维度 ≥80% 全绿；四端 1546 测试；无后端/API/schema 变更；未推送/部署/发布
 - fix(parent): 2026-12-26 ToC 成长观察缺 profileId 旧请求失效与隐私页迟到清单响应防护（TOC-UP-029/030，DOC-164/165）：toc-assessment 缺少 profileId 分支递增请求序号使在途旧请求失效；toc-privacy 删除成功后置 deletedRef 并递增序号忽略迟到/卸载后清单响应；隔离 mktemp 副本完全 mock 红测 2 failed → 定向 67 + parent-h5 全量 28 文件 282 测试 + tsc + lint(src) + build + 覆盖率四维度 ≥80% 全绿；无后端/API/schema 变更；未推送/部署/发布

@@ -6,6 +6,7 @@
 
 > **2026-12-26 后续执行（DOC-159 / OPS-PROD-001）**：已按负责人指令执行生产环境技术复建、备份卷/cron/隔离恢复演练、安全加固、真实环境 UAT 复测（远程独立项目 `mindsafe` 最新 `2b5039f1` 部署 healthy；备份+恢复演练通过；UAT smoke 32/32 + 模拟器 PASS=64 FAIL=0；回滚素材保留）；root/云安全组/WAF/SSH/全量 nginx 安全头与生产路由、正式发布审批/合规/SMS/加密/硬件门禁、DB 合成残留清理与异地备份仍阻塞/待办；详见 `reports/production-rebuild-ops-2026-12-26.md`。本报告前文为执行前基线快照。
 > **2026-12-27 追加（DOC-167~172 / TOC-UP-032~037）**：继续推进 ToC 本地可完成项——隐私删除解绑事务 `noRollbackFor`、验证码 Lua 原子消费、档案更新并发删除 0 行守卫、档案/设备页异步回调 ref、绑定验证码失败重试；隔离 mktemp 副本红→绿，后端全量 **2643 tests**（0 failures/0 errors/0 skipped）、parent-h5 **28 文件 285 tests** + tsc + lint + build + coverage 四维度 ≥80%（92.43/85.56/87.55/94.88）全绿，四端 **1546 tests**；外部阻塞清单不变。
+> **2026-12-27 集成复核（TOC-INT-001 / DOC-173）**：新增 `TocPostgresIntegrationIT`，在隔离本地 PostgreSQL 15.17（`CI_DB_URL` 模式，48/50 迁移跳过 pgvector 的 V24/V30）+ Spring Boot 真实事务代理下 5/5 通过（恢复出厂清空 server_url、档案清空与更新 0 行、unbind 业务异常不回滚外层事务、对照回退 noRollbackFor 复现 UnexpectedRollbackException、隐私删除跨表提交、偏好显式置 null）；后端单测仍 2643；本机无 Redis（TOC-UP-033 Lua 仅 Mockito）、无 pgvector/完整 Flyway/CI 复核；隔离副本已停止清理 ABSENT。
 
 
 ## 一、本轮结论摘要
@@ -222,6 +223,7 @@
 | `94b6e6a4` / 本次 docs | DOC-169 / TOC-UP-034 | 档案更新并发删除 0 行守卫 | 定向 65 + 后端全量 2643 tests（隔离红→绿） |
 | `65e9ccde` / 本次 docs | DOC-170 + DOC-171 / TOC-UP-035/036 | 档案删除在途切换编辑/设备解绑在途切换偏好不误清理 | 定向 74 + parent-h5 28 文件 285 tests + tsc/lint/build/coverage 全绿（隔离红→绿） |
 | `f3a37b6b` / 本次 docs | DOC-172 / TOC-UP-037 | 绑定验证码生成失败展示重试按钮 | 定向 74 + parent-h5 28 文件 285 tests + tsc/lint/build/coverage 全绿（隔离红→绿） |
+| `645eef1f` / 本次 docs | DOC-173 / TOC-INT-001 | 新增 `TocPostgresIntegrationIT`：隔离 PG15 + 真实 Spring 事务代理验证 5 例（含 noRollbackFor 对照回退红） | 集成 IT 5/5 passed；后端单测 2643 tests（隔离离线） |
 
 工作区起始干净（`9e509245`），本轮所有变更已本地提交；无推送、无部署、无发布、未改 `.env`/CI 配置、未触碰生产/真实数据。
 
