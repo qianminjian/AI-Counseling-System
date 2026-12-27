@@ -1,6 +1,6 @@
 // doing/73 T3：VerifyPage Taro 化测试（Taro 组件渲染 + Taro 导航 mock + fireEvent 交互）
 // spike 结论（R7）：children 渲染可用；input/submit 需 fireEvent 显式派发（jsdom 下 Stencil 未初始化）
-import { render, screen, fireEvent, waitFor } from '@testing-library/react'
+import { render, screen, fireEvent, waitFor, act } from '@testing-library/react'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import VerifyPage from '../pages/verify/index'
 
@@ -189,6 +189,39 @@ describe('VerifyPage', () => {
     resolveLogin({ data: { token: 'tk3', refreshToken: 'rt3', parentId: 'p3', displayName: '家长', children: [] } })
     await waitFor(() => {
       expect(screen.queryByText('处理中...')).not.toBeInTheDocument()
+    })
+  })
+
+  it('TOC-UP-047 点击提交按钮只发起一次登录请求（formType=submit 与 onClick 不重复提交）', async () => {
+    let resolveLogin!: (v: unknown) => void
+    vi.mocked(parentLogin).mockReturnValue(new Promise((r) => { resolveLogin = r }))
+    render(<VerifyPage />)
+    fireEvent.input(screen.getByPlaceholderText(/手机号/), { target: { value: '13800138000' } })
+    fireEvent.input(screen.getByPlaceholderText(/密码/), { target: { value: 'secret1' } })
+    const buttons = screen.getAllByText('登录')
+    const submitBtn = buttons[buttons.length - 1]
+    fireEvent.click(submitBtn)
+    expect(parentLogin).toHaveBeenCalledTimes(1)
+    await act(async () => {
+      resolveLogin({ token: 'tk4', refreshToken: 'rt4', parentId: 'p4', displayName: '家长', children: [] })
+      await Promise.resolve()
+    })
+  })
+
+  it('TOC-UP-047 登录请求在途时重复点击提交按钮只发起一次请求', async () => {
+    let resolveLogin!: (v: unknown) => void
+    vi.mocked(parentLogin).mockReturnValue(new Promise((r) => { resolveLogin = r }))
+    render(<VerifyPage />)
+    fireEvent.input(screen.getByPlaceholderText(/手机号/), { target: { value: '13800138000' } })
+    fireEvent.input(screen.getByPlaceholderText(/密码/), { target: { value: 'secret1' } })
+    const buttons = screen.getAllByText('登录')
+    const submitBtn = buttons[buttons.length - 1]
+    fireEvent.click(submitBtn)
+    fireEvent.click(submitBtn)
+    expect(parentLogin).toHaveBeenCalledTimes(1)
+    await act(async () => {
+      resolveLogin({ token: 'tk5', refreshToken: 'rt5', parentId: 'p5', displayName: '家长', children: [] })
+      await Promise.resolve()
     })
   })
 })

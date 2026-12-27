@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { View, Text, Button, Input, Form } from '@tarojs/components'
 import { parentRegister, parentLogin } from '../../services/index'
 import type { AuthResult } from '../../services/index'
@@ -25,6 +25,9 @@ export default function VerifyPage() {
   })
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
+  // TOC-UP-047：提交在途同步锁——loading 状态更新为异步，且提交按钮同时挂 onClick 与 formType=submit，
+  // 快速双击/一次点击同时触发两个处理器时需 ref 防重入，避免重复调用登录/注册接口
+  const submittingRef = useRef(false)
 
   // F-11：已登录跳转从 render 期副作用移入 effect（避免渲染阶段触发导航）
   useEffect(() => {
@@ -44,6 +47,7 @@ export default function VerifyPage() {
 
   const handleSubmit = async (e?: { preventDefault?: () => void }) => {
     e?.preventDefault?.()
+    if (submittingRef.current) return
     setError('')
 
     if (!form.phone || form.phone.length !== 11) {
@@ -59,6 +63,7 @@ export default function VerifyPage() {
       return
     }
 
+    submittingRef.current = true
     setLoading(true)
     try {
       let res
@@ -89,6 +94,7 @@ export default function VerifyPage() {
     } catch (err) {
       setError(err instanceof Error ? err.message : '操作失败，请重试')
     } finally {
+      submittingRef.current = false
       setLoading(false)
     }
   }

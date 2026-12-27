@@ -1,5 +1,5 @@
 // doing/73 T3：ConsentPage Taro 化测试（services mock + Taro 导航 mock + userEvent 点击）
-import { render, screen, waitFor, act } from '@testing-library/react'
+import { render, screen, waitFor, act, fireEvent } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import ConsentPage from '../pages/consent/index'
@@ -322,4 +322,36 @@ describe('ConsentPage', () => {
     expect(withdrawConsent).not.toHaveBeenCalled()
   })
 
+  it('TOC-UP-046 撤回在途重复点击确认只发起一次请求；撤回中不可取消且不可切换孩子', async () => {
+    vi.mocked(getUser).mockReturnValue({
+      parentId: 'p1',
+      displayName: '测试家长',
+      children: [
+        { userId: 'c1', nickname: '小明', gradeCode: '三年级', classCode: '1班' },
+        { userId: 'c3', nickname: '小红', gradeCode: '四年级', classCode: '2班' }
+      ]
+    })
+    let resolveWithdraw!: (v: { message?: string }) => void
+    vi.mocked(withdrawConsent).mockImplementationOnce(() => new Promise((r) => { resolveWithdraw = r }))
+    render(<ConsentPage />)
+    fireEvent.click(screen.getByText(/小明/))
+    fireEvent.click(screen.getByText(/撤回「小明」的授权/))
+    const confirmBtn = screen.getByText('确认撤回')
+    fireEvent.click(confirmBtn)
+    fireEvent.click(confirmBtn)
+    expect(withdrawConsent).toHaveBeenCalledTimes(1)
+    expect(withdrawConsent).toHaveBeenCalledWith('c1')
+    // 撤回中取消按钮不应关闭确认区（确认按钮显示处理中）
+    fireEvent.click(screen.getByText('取消'))
+    expect(screen.getByText('处理中...')).toBeInTheDocument()
+    // 撤回中切换孩子不生效（仍停留在小明的确认区，不出现小红的撤回按钮）
+    fireEvent.click(screen.getByText(/小红/))
+    expect(screen.getByText('处理中...')).toBeInTheDocument()
+    expect(screen.queryByText(/撤回「小红」的授权/)).not.toBeInTheDocument()
+    await act(async () => {
+      resolveWithdraw({ message: '已成功撤回授权' })
+      await Promise.resolve()
+    })
+    expect(await screen.findByText(/已成功撤回授权/)).toBeInTheDocument()
+  })
 })

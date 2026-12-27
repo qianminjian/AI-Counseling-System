@@ -19,6 +19,8 @@ export default function ConsentPage() {
   const [consentStatus, setConsentStatus] = useState<ConsentStatusData | null>(null)
   const [statusLoading, setStatusLoading] = useState(false)
   const statusRequestSeqRef = useRef(0)
+  // TOC-UP-046：撤回在途同步锁，防止快速双击确认重复发起不可逆的撤回请求
+  const withdrawingRef = useRef(false)
 
   const user = getUser()
   const children = user?.children || []
@@ -56,6 +58,8 @@ export default function ConsentPage() {
   }, [selectedChild])
 
   const handleSelectChild = (child: ChildInfo) => {
+    // TOC-UP-046：撤回请求在途时忽略切换孩子，避免在途结果与当前选中孩子错位
+    if (withdrawingRef.current) return
     if (selectedChild?.userId === child.userId) return
     // 切换孩子时重置二次确认，避免把对上一个孩子的确认状态用于新孩子
     setConfirming(false)
@@ -72,6 +76,9 @@ export default function ConsentPage() {
 
   const handleWithdraw = async () => {
     if (!selectedChild) return
+    // TOC-UP-046：撤回在途防重入（loading 状态更新为异步，快速双击需 ref 同步锁）
+    if (withdrawingRef.current) return
+    withdrawingRef.current = true
     setLoading(true)
     try {
       const res = await withdrawConsent(selectedChild.userId)
@@ -80,6 +87,7 @@ export default function ConsentPage() {
     } catch (err) {
       setResult({ error: err instanceof Error ? err.message : '操作失败' })
     } finally {
+      withdrawingRef.current = false
       setLoading(false)
       setConfirming(false)
     }
@@ -110,6 +118,7 @@ export default function ConsentPage() {
               <Button
                 key={c.userId}
                 className={`child-select-btn ${selectedChild?.userId === c.userId ? 'active' : ''}`}
+                disabled={loading}
                 onClick={() => handleSelectChild(c)}
               >
                 {c.nickname}（{c.gradeCode || ''}{c.classCode || ''}）
@@ -170,7 +179,7 @@ export default function ConsentPage() {
                 <Button className="btn-danger" disabled={loading} onClick={handleWithdraw}>
                   {loading ? '处理中...' : '确认撤回'}
                 </Button>
-                <Button className="btn-secondary" onClick={() => setConfirming(false)}>取消</Button>
+                <Button className="btn-secondary" disabled={loading} onClick={() => { if (!withdrawingRef.current) setConfirming(false) }}>取消</Button>
               </View>
             </View>
           )}
