@@ -318,6 +318,45 @@ describe('toC 家庭档案页（TOC-002）', () => {
     expect((screen.getAllByPlaceholderText('孩子昵称（必填）')[0] as HTMLInputElement).value).toBe('小红')
   })
 
+  it('TOC-UP-042 保存在途切换到编辑其他档案，保存完成不误清空新编辑态', async () => {
+    mockList.mockResolvedValueOnce([
+      { profileId: 'p1', familyAccountId: 'f1', nickname: '小明', age: 8, interests: '恐龙,画画' },
+      { profileId: 'p2', familyAccountId: 'f1', nickname: '小红', age: 6 },
+    ])
+    let resolveUpdate: (value: unknown) => void = () => {}
+    mockUpdate.mockImplementationOnce(() => new Promise((resolve) => { resolveUpdate = resolve }))
+    render(<TocProfilesPage />)
+    await screen.findByText('小明')
+    fireEvent.click(screen.getAllByText('编辑')[0])
+    fireEvent.click(screen.getByText('保存修改'))
+    fireEvent.click(screen.getAllByText('编辑')[1])
+    expect(screen.getByText('保存修改')).toBeInTheDocument()
+    expect((screen.getAllByPlaceholderText('孩子昵称（必填）')[0] as HTMLInputElement).value).toBe('小红')
+    await act(async () => {
+      resolveUpdate({})
+      await Promise.resolve()
+    })
+    await waitFor(() => expect(mockUpdate).toHaveBeenCalledWith('p1', expect.objectContaining({ nickname: '小明' })))
+    expect(screen.getByText('保存修改')).toBeInTheDocument()
+    expect((screen.getAllByPlaceholderText('孩子昵称（必填）')[0] as HTMLInputElement).value).toBe('小红')
+  })
+
+  it('TOC-UP-042 保存正在编辑的档案在途时点击其删除按钮不发起删除', async () => {
+    let resolveUpdate: (value: unknown) => void = () => {}
+    mockUpdate.mockImplementationOnce(() => new Promise((resolve) => { resolveUpdate = resolve }))
+    render(<TocProfilesPage />)
+    await screen.findByText('小明')
+    fireEvent.click(screen.getByText('编辑'))
+    fireEvent.click(screen.getByText('保存修改'))
+    fireEvent.click(screen.getByText('删除'))
+    expect(mockDelete).not.toHaveBeenCalled()
+    await act(async () => {
+      resolveUpdate({})
+      await Promise.resolve()
+    })
+    await waitFor(() => expect(mockUpdate).toHaveBeenCalledTimes(1))
+  })
+
   it('列表刷新：迟到的旧列表响应不覆盖较新结果（TOC-UP-016）', async () => {
     let resolveSecond: (value: unknown) => void = () => {}
     mockList

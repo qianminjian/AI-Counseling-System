@@ -79,6 +79,7 @@ export default function TocProfilesPage() {
     }
     savingRef.current = true
     setSaving(true)
+    const editingAtSubmit = editingIdRef.current
     try {
       // TOC-UP-015：清空可选字段需显式传 null（undefined 会被 JSON 序列化丢弃，后端无法区分未传与清空）
       const trimmedAge = age.trim()
@@ -93,12 +94,15 @@ export default function TocProfilesPage() {
       } else {
         await createTocProfile(body)
       }
-      setNickname('')
-      setAge('')
-      setGender('')
-      setInterests('')
-      editingIdRef.current = ''
-      setEditingId('')
+      // TOC-UP-042：保存期间用户可能已切换到编辑另一档案，仅在仍处于本次提交的编辑/新建态时重置表单
+      if (editingIdRef.current === editingAtSubmit) {
+        setNickname('')
+        setAge('')
+        setGender('')
+        setInterests('')
+        editingIdRef.current = ''
+        setEditingId('')
+      }
       void load()
     } catch (e) {
       setError(e instanceof Error ? e.message : '保存失败')
@@ -120,6 +124,8 @@ export default function TocProfilesPage() {
 
   const handleDelete = async (profileId: string) => {
     if (deletingIdsRef.current.has(profileId)) return
+    // TOC-UP-042：正在保存在途的档案禁止同时删除，避免保存/删除竞态与迟到错误覆盖
+    if (savingRef.current && editingIdRef.current === profileId) return
     deletingIdsRef.current.add(profileId)
     setDeletingId(profileId)
     setError('')
