@@ -9,6 +9,7 @@
 > **2026-12-27 集成复核（TOC-INT-001 / DOC-173）**：新增 `TocPostgresIntegrationIT`，在隔离本地 PostgreSQL 15.17（`CI_DB_URL` 模式，48/50 迁移跳过 pgvector 的 V24/V30）+ Spring Boot 真实事务代理下 5/5 通过（恢复出厂清空 server_url、档案清空与更新 0 行、unbind 业务异常不回滚外层事务、对照回退 noRollbackFor 复现 UnexpectedRollbackException、隐私删除跨表提交、偏好显式置 null）；后端单测仍 2643；本机无 Redis（TOC-UP-033 Lua 仅 Mockito）、无 pgvector/完整 Flyway/CI 复核；隔离副本已停止清理 ABSENT。
 > **2026-12-27 正式发布技术实施与合规交付（TOC-UP-038/039，OPS-REL-001，COMP-DELIV-001 / DOC-174~177）**：`report/online` 信任边界（SN↔deviceCode 派生一致/SN≤32/已登记 SN 一致）已实施；四端 AI 生成内容显式标识已上线；生产完成最新后端+四端前端部署、宿主 nginx 全量路由与 `/parent/` 等安全头、`ENCRYPTION_ENABLED=true` 启用（回填 45 行后换新库 50 迁移、无 UAT 残留）、SSH 低风险加固，UAT 模拟器 PASS=64；后端单测 2646、四端前端 1548；`compliance/` 法务/备案草案交付（非法律意见，待律师/负责人/机构）；云安全组/WAF 无云凭据未做、异地备份按负责人决定不做（风险接受）、真实短信 logging、硬件真机待板卡。详见 `reports/production-release-ops-2026-12-27.md` 等 4 份报告。
 > **2026-12-27 后续（OPS-BACKUP-001 / DOC-178）**：负责人回复「按建议执行」后已实施异机加密备份（DB dump + ENCRYPTION_*，GPG AES-256/Keychain/SHA-256 校验，本机每日 launchd）与每月离线恢复演练（flyway=50/计数 PASS，launchd exit 0）；详见 `reports/offsite-encrypted-backup-2026-12-27.md`。
+> **2026-12-27 追加（TOC-UP-040/041，DOC-179/180）**：本地可完成项——观察合并乐观版本+重试、偏好保存/解绑并发防残留；隔离副本红→绿，后端全量 **2650 tests**（0 failures/0 errors/0 skipped）、本地 PG15 集成 **6/6**；无 schema/API 变更；本地提交未推送/未部署（待批准）。
 
 
 ## 一、本轮结论摘要

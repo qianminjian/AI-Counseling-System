@@ -8,6 +8,7 @@
 > **2026-12-27 集成复核（DOC-173 / TOC-INT-001）**：新增 `TocPostgresIntegrationIT` 并在隔离本地 PostgreSQL 15.17 + Spring Boot 真实事务代理下 **5/5 通过**（恢复出厂清空 server_url、档案清空与更新 0 行、unbind 业务异常不回滚外层事务且回退 noRollbackFor 对照复现 `UnexpectedRollbackException`、隐私全量删除跨表提交、偏好显式置 null）；48/50 迁移执行成功（V24/V30 需 pgvector 跳过）；后端单测 2643 仍通过；限制：本机无 Redis（TOC-UP-033 Lua 仍仅 Mockito 单测）、无 pgvector/完整 Flyway、未推送 CI；报告 `reports/toc-postgres-integration-2026-12-27.md`。外部门禁不变。
 > **2026-12-27 发布与合规实施（DOC-174~177）**：TOC-UP-038 `report/online` 信任边界、TOC-UP-039 四端 AI 生成内容标识已实现并部署；生产完成全量路由/安全头/加密启用/清库换新/SSH 低风险加固，UAT PASS=64；`compliance/` 法务与备案草案交付（待律师/负责人/机构审定）；云安全组/WAF（无云凭据）、真实短信凭证、企业主体/等保/算法/App 备案、硬件真机仍待外部，异地备份按负责人决定不做（风险接受）；详见 `reports/production-release-ops-2026-12-27.md`。
 > **2026-12-27 异机加密备份（DOC-178 / OPS-BACKUP-001）**：已实施本机异机加密备份（DB dump + ENCRYPTION_*，GPG/Keychain/每日 launchd）与每月恢复演练（PASS），详见 `reports/offsite-encrypted-backup-2026-12-27.md`；密钥离线口令副本与密文离线介质待负责人补充。
+> **2026-12-27 本地追加（TOC-UP-040/041 / DOC-179/180）**：观察合并乐观版本防并发丢失、偏好保存/解绑并发防残留；后端全量 2650 测试 + 本地 PG15 集成 6/6；本地提交 `7d1a63e4`/`bea8df7a` 未推送/未部署。
 
 ## 一、本轮 ToC 推进结果
 
