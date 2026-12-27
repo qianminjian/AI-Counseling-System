@@ -15,6 +15,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
 import java.util.List;
@@ -115,8 +116,10 @@ class ParentAuthServiceTest {
     void duplicateBindingRejected() {
         ParentAccount existing = new ParentAccount();
         existing.setParentId(UUID.randomUUID());
+        existing.setPasswordHash("stored-hash");
         when(userMapper.selectOne(any())).thenReturn(student());
         when(parentAccountMapper.selectOne(any())).thenReturn(existing);
+        when(passwordEncoder.matches("pass123", "stored-hash")).thenReturn(true);
         ParentStudentLink existLink = new ParentStudentLink();
         when(parentStudentLinkMapper.selectOne(any())).thenReturn(existLink);
 
@@ -126,12 +129,14 @@ class ParentAuthServiceTest {
     }
 
     @Test
-    @DisplayName("已注册未绑定该学生 → 追加绑定不新建账号")
+    @DisplayName("已注册未绑定该学生 + 原密码正确 → 追加绑定不新建账号（TOC-UP-048）")
     void existingAccountAppendsLink() {
         ParentAccount existing = new ParentAccount();
         existing.setParentId(UUID.randomUUID());
+        existing.setPasswordHash("stored-hash");
         when(userMapper.selectOne(any())).thenReturn(student());
         when(parentAccountMapper.selectOne(any())).thenReturn(existing);
+        when(passwordEncoder.matches("pass123", "stored-hash")).thenReturn(true);
         when(parentStudentLinkMapper.selectOne(any())).thenReturn(null);
 
         ParentAccount result = service.register("ABC123", "13800138000", "pass123", "mother");
@@ -212,5 +217,59 @@ class ParentAuthServiceTest {
         assertEquals(1, result.size());
         assertEquals(link1.getStudentUserId(), result.get(0).getUserId());
         assertEquals(User.STATUS_WITHDRAWN, result.get(0).getStatus());
+    }
+
+    // ===== TOC-UP-048 已注册手机号追加绑定与并发唯一约束 =====
+
+    @Test
+    @DisplayName("TOC-UP-048 已注册手机号绑定新孩子：原密码错误 → 拒绝且不追加绑定（防仅凭家庭码接管既有账号）")
+    void existingAccountWrongPasswordRejected() {
+        ParentAccount existing = new ParentAccount();
+        existing.setParentId(UUID.randomUUID());
+        existing.setPasswordHash("stored-hash");
+        when(userMapper.selectOne(any())).thenReturn(student());
+        when(parentAccountMapper.selectOne(any())).thenReturn(existing);
+        when(passwordEncoder.matches("wrong-pass", "stored-hash")).thenReturn(false);
+
+        BizException ex = assertThrows(BizException.class,
+                () -> service.register("ABC123", "13800138000", "wrong-pass", "father"));
+
+        assertThat(ex.getMessage()).contains("已注册");
+        verify(parentStudentLinkMapper, never()).insert(any(ParentStudentLink.class));
+    }
+
+    @Test
+    @DisplayName("TOC-UP-048 并发注册撞 uq_parent_phone → 转业务错误（不落 500）")
+    void concurrentDuplicateRegisterTranslatesDuplicateKey() {
+        when(userMapper.selectOne(any())).thenReturn(student());
+        when(parentAccountMapper.selectOne(any())).thenReturn(null);
+        when(passwordEncoder.encode("pass123")).thenReturn("pw-hash");
+        when(parentAccountMapper.insert(any(ParentAccount.class)))
+                .thenThrow(new DuplicateKeyException("uq_parent_phone"));
+
+        BizException ex = assertThrows(BizException.class,
+                () -> service.register("ABC123", "13800138000", "pass123", "father"));
+
+        assertThat(ex.getMessage()).contains("已注册");
+        verify(parentStudentLinkMapper, never()).insert(any(ParentStudentLink.class));
+    }
+
+    @Test
+    @DisplayName("TOC-UP-048 并发追加绑定撞 uq_parent_student → 转业务错误（不落 500）")
+    void concurrentDuplicateLinkTranslatesDuplicateKey() {
+        ParentAccount existing = new ParentAccount();
+        existing.setParentId(UUID.randomUUID());
+        existing.setPasswordHash("stored-hash");
+        when(userMapper.selectOne(any())).thenReturn(student());
+        when(parentAccountMapper.selectOne(any())).thenReturn(existing);
+        when(passwordEncoder.matches("pass123", "stored-hash")).thenReturn(true);
+        when(parentStudentLinkMapper.selectOne(any())).thenReturn(null);
+        when(parentStudentLinkMapper.insert(any(ParentStudentLink.class)))
+                .thenThrow(new DuplicateKeyException("uq_parent_student"));
+
+        BizException ex = assertThrows(BizException.class,
+                () -> service.register("ABC123", "13800138000", "pass123", "father"));
+
+        assertThat(ex.getMessage()).contains("已绑定");
     }
 }

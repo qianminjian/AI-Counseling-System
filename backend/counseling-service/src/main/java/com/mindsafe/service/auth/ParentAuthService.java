@@ -10,6 +10,7 @@ import com.mindsafe.domain.entity.User;
 import com.mindsafe.domain.mapper.ParentAccountMapper;
 import com.mindsafe.domain.mapper.ParentStudentLinkMapper;
 import com.mindsafe.domain.mapper.UserMapper;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -92,6 +93,11 @@ public class ParentAuthService {
                         .last("LIMIT 1")
         );
         if (existing != null) {
+            // TOC-UP-048：已注册手机号追加绑定新孩子前必须校验原密码——否则仅凭同租户任一家庭码 +
+            // 已注册手机号 + 任意密码即可注册取得该既有家长账号 token（账号接管）。合法多孩场景使用原密码即可。
+            if (!passwordEncoder.matches(password, existing.getPasswordHash())) {
+                throw new BizException(ErrorCode.PARAM_INVALID, "该手机号已注册，请输入原密码；如忘记密码请联系学校重置");
+            }
             // 已注册：检查是否已绑定该学生，未绑定则追加绑定
             ParentStudentLink existLink = parentStudentLinkMapper.selectOne(
                     new LambdaQueryWrapper<ParentStudentLink>()
@@ -103,7 +109,12 @@ public class ParentAuthService {
                 throw new BizException(ErrorCode.PARAM_INVALID, "该手机号已绑定此学生，请直接登录");
             }
             // 追加绑定
-            createLink(existing.getParentId(), student.getUserId(), relation, tenantId);
+            try {
+                createLink(existing.getParentId(), student.getUserId(), relation, tenantId);
+            } catch (DuplicateKeyException dup) {
+                // TOC-UP-048：并发重复绑定同一学生撞唯一约束 uq_parent_student → 转业务错误（原落 500）
+                throw new BizException(ErrorCode.PARAM_INVALID, "该手机号已绑定此学生，请直接登录");
+            }
             return existing;
         }
 
@@ -117,10 +128,20 @@ public class ParentAuthService {
         account.setStatus(ParentAccount.STATUS_ACTIVE);
         account.setCreatedAt(Instant.now());
         account.setUpdatedAt(Instant.now());
-        parentAccountMapper.insert(account);
+        try {
+            parentAccountMapper.insert(account);
+        } catch (DuplicateKeyException dup) {
+            // TOC-UP-048：并发注册撞唯一约束 uq_parent_phone → 转业务错误（原落 500）
+            throw new BizException(ErrorCode.PARAM_INVALID, "该手机号已注册，请直接登录或稍后重试");
+        }
 
         // 6. 创建关联
-        createLink(account.getParentId(), student.getUserId(), relation, tenantId);
+        try {
+            createLink(account.getParentId(), student.getUserId(), relation, tenantId);
+        } catch (DuplicateKeyException dup) {
+            // TOC-UP-048：并发重复绑定同一学生撞唯一约束 uq_parent_student → 转业务错误（原落 500）
+            throw new BizException(ErrorCode.PARAM_INVALID, "该手机号已绑定此学生，请直接登录");
+        }
 
         return account;
     }
