@@ -1,6 +1,8 @@
 ## 变更记录
 
 ### 代码与测试
+- fix(parent): 2026-12-27 toC 登录页验证码迟到响应与手机号切换状态修复（TOC-UP-045，DOC-185）：发送验证码在途修改手机号或页面卸载后旧响应不显示回显/不启动倒计时/不覆盖错误；修改手机号清空旧回显与倒计时；隔离副本红 3 failed→定向 78 + parent-h5 全量 28 文件 290 测试 + tsc + lint(src) + build + coverage 四维 ≥80% 全绿；四端 1553 测试；本地提交未推送
+- fix(toc): 2026-12-27 启用字段加密后 toC 手机号等值检索失效修复（TOC-UP-044，DOC-184）：`FieldEncryptionService.encryptDeterministic`（`v1d:` 格式，HMAC 派生确定性 IV）用于 `toc_family_accounts.phone`，`TocAuthService` 注册/登录改用确定性密文；`EncryptionBackfillService` 将明文/历史随机 IV 手机号密文启动归一化为确定性密文（幂等、不可解密保持原样）；`decrypt`/`reEncrypt` 兼容两种格式；隔离副本红 2 failures→单测定向 50 + 后端全量 2661 tests + 真实 PG IT 7/7 + Redis IT 4/4；无 schema/API 变更；本地提交未推送
 - fix(parent): 2026-12-27 ToC 档案页保存在途切换编辑态误清空与保存/删除竞态（TOC-UP-042，DOC-182）：保存完成仅在仍为本次提交编辑/新建态时重置表单；保存当前编辑档案在途时忽略其删除点击；隔离副本红 2 failed/62 passed → 定向 64 + parent-h5 全量 28 文件 287 测试 + tsc + lint(src) + build + coverage 全绿；四端 1550 测试；本地提交未推送
 - fix(toc): 2026-12-27 ToC 认证限流原子 INCR+EXPIRE（TOC-UP-043，DOC-183）：`TocAuthService.rateLimitCheck` 改用 Lua 原子 INCR+首次 EXPIRE 防计数键无 TTL 永久锁定；隔离副本红 1 failure→19 passed、后端全量 2651 tests、真实 Redis 集成 4/4（含首次限流 TTL 用例）与 PG 集成 6/6；本地提交未推送
 - test(toc): 2026-12-27 真实 Redis 集成复核（TOC-INT-002，DOC-181）：新增 `TocRedisIntegrationIT` 3 例（TOC-UP-028 冷却键原子抢占/失败释放、并发发送仅一次短信；TOC-UP-033 同一验证码并发登录仅一次成功且 Lua 消费后键清除）；本地隔离 PG15 + 远程临时隔离 redis:7-alpine 容器（127.0.0.1 随机端口 + SSH 隧道）实跑 3/3 passed；未改生产代码；本地提交未推送
@@ -45,6 +47,7 @@
 - feat(test): TEST-006 前后端契约测试三层防线（DOC-058）：L1 ContractOpenApiIT（端点全量入 OpenAPI，5 断言）+ L2 gen-openapi-snapshot.sh（快照 123 paths/93 schemas 入库）+ L3 前端契约测试（schemaValidator 22 + apiContract 26 用例）；修复 MoodCheckResult 契约漂移（effect→toolId/preMood/postMood/delta/level/needsAttention 对齐后端）
 
 ### 文档
+- docs(toc): 2026-12-27 记录 TOC-UP-044/045 修复报告并同步 BEACON/TASK-TRACKER/design/02/05/07/08/12/CHANGELOG 与 readiness 报告（`reports/toc-phone-encryption-searchable-2026-12-27.md`、`reports/toc-login-stale-code-response-2026-12-27.md`）
 - docs(toc): 2026-12-27 记录 TOC-UP-042/043 修复报告并同步 BEACON/TASK-TRACKER/design/05/08/12/CHANGELOG 与 readiness 报告（`reports/toc-profile-save-edit-race-2026-12-27.md`、`reports/toc-auth-rate-limit-atomic-2026-12-27.md`）
 - docs(toc): 2026-12-27 记录真实 Redis 集成复核报告（TOC-INT-002 / DOC-181，`reports/toc-redis-integration-2026-12-27.md`）并同步 BEACON/TASK-TRACKER/design/05 与 readiness 报告
 - docs(toc): 2026-12-27 记录 TOC-UP-040/041 修复报告并同步 BEACON/TASK-TRACKER/design/05/08/12 与 readiness 报告（`reports/toc-observation-optimistic-merge-2026-12-27.md`、`reports/toc-preference-save-unbind-race-2026-12-27.md`）
