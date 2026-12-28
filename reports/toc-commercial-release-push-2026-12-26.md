@@ -18,6 +18,7 @@
 > **2026-12-27 部署（OPS-REL-003，DOC-190）**：`90546567`/`0dc54223` 已推送并部署生产（CI 52102904477 success；backend `sha256:6850101e` healthy、parent-h5 24 文件 md5 一致；生产定向验证错密码 400/10002、原密码追加绑定 PASS，临时数据清理恢复基线）；详见 `reports/production-deploy-parent-auth-2026-12-27.md`。
 > **2026-12-27 本地追加（TOC-049，DOC-191）**：toB 手机验证码服务并发原子性加固（sendCode 原子冷却抢占+失败释放；verifyCode Lua 原子消费）；红 3 failures+2 errors→9/9、后端全量 2669 tests、真实 Redis IT 3/3 + GuardianConsentFlowIT 同批 9/9；本地提交未推送。
 > **2026-12-27 部署（OPS-REL-004，DOC-192）**：`940d9acd`/`7f723a5b` 已推送并部署生产（CI 52105393512 success；backend `sha256:1ea759d0` healthy；生产并发定向验证 `[200,400]` 原子冷却生效，临时数据清理恢复基线）；详见 `reports/production-deploy-sms-atomic-2026-12-27.md`。
+> **2026-12-28 本地追加（TOC-050，DOC-193）**：后端 Redis 原子性收口（验证码单脚本原子校验/写入即时废码；限流/时长/登录锁定原子计数+TTL；会话记忆原子写+PEXPIRE）；红 24F+4E→75/75、后端全量 2675 tests、真实 Redis IT 7/7 + 同批 20/20；无 schema/API 变更；隔离资源已清理；本地提交未推送。
 
 ## 一、本轮 ToC 推进结果
 
