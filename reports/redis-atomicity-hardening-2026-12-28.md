@@ -1,7 +1,7 @@
 # 后端 Redis 原子性收口与验证码校验原子化（2026-12-28，DOC-193 / TOC-050）
 
 > 任务来源：负责人「继续推进商用准备中可在本地完成的事项」（P1-5 持续本地代码审查修复）。补齐 `reports/phone-verification-redis-atomic-2026-12-27.md` §四明确登记「验证码失败次数计数 `sms:attempt` 仍为 get + set 非原子」的遗留项，并统一收口后端残余的 Redis 多命令非原子写（INCR+EXPIRE、列表 push+expire、验证码读取/消费/计数分离）。
-> 范围：`backend/counseling-service`（`PhoneVerificationService`、`TocAuthService`、`LoginLockoutService`、`UsageTimeLimitService`）、`backend/counseling-api`（`RateLimiter`）、`backend/counseling-ai`（`RedisChatMemoryRepository`）及其单测；新增 `backend/counseling-app/src/test/java/com/mindsafe/RedisAtomicityIT.java`；**无 schema/API 路径/配置变更**；本地提交未推送、未部署、未发布。
+> 范围：`backend/counseling-service`（`PhoneVerificationService`、`TocAuthService`、`LoginLockoutService`、`UsageTimeLimitService`）、`backend/counseling-api`（`RateLimiter`）、`backend/counseling-ai`（`RedisChatMemoryRepository`）及其单测；新增 `backend/counseling-app/src/test/java/com/mindsafe/RedisAtomicityIT.java`；**无 schema/API 路径/配置变更**；修复阶段本地提交未推送/未部署（2026-12-28 负责人批准后已推送 `origin/main` 并部署生产 + 生产定向验证通过，见 DOC-194 `reports/production-deploy-redis-atomic-2026-12-28.md`）。
 
 ## 一、缺陷与证据（修复前）
 
@@ -86,7 +86,7 @@
 ## 四、限制
 
 - 未做 Redis 故障注入（如模拟 EXPIRE/脚本执行中断）；原子性保障由「单脚本执行」设计 + 单元断言单次 `execute` + 真实 Redis 行为回归共同验证，CI 推送后将再次执行 `RedisAtomicityIT`（failsafe 自动包含 `*IT`）。
-- 本次为本地提交，未推送、未触发 CI、未部署生产（需负责人批准）；生产当前仍为 `sha256:1ea759d0`（TOC-049），本次改动仅涉及 Redis 调用方式，无 schema/API/环境变量变更。
+- 修复阶段为本地提交，未推送、未触发 CI、未部署生产（需负责人批准）；2026-12-28 负责人批准后已推送 `origin/main`（CI run 52237334322 success）并部署生产（DOC-194），生产运行镜像由 `sha256:1ea759d0`（TOC-049）更新为 `sha256:dde88875`，本次改动仅涉及 Redis 调用方式，无 schema/API/环境变量变更。
 - 短信通道仍为 `SMS_PROVIDER=logging`（真实短信凭据/模板外部阻塞不变）；未对更高并发/压测做容量评估。
 
 ## 五、变更文件
