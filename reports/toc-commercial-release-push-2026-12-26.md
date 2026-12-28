@@ -20,6 +20,7 @@
 > **2026-12-27 部署（OPS-REL-004，DOC-192）**：`940d9acd`/`7f723a5b` 已推送并部署生产（CI 52105393512 success；backend `sha256:1ea759d0` healthy；生产并发定向验证 `[200,400]` 原子冷却生效，临时数据清理恢复基线）；详见 `reports/production-deploy-sms-atomic-2026-12-27.md`。
 > **2026-12-28 本地追加（TOC-050，DOC-193）**：后端 Redis 原子性收口（验证码单脚本原子校验/写入即时废码；限流/时长/登录锁定原子计数+TTL；会话记忆原子写+PEXPIRE）；红 24F+4E→75/75、后端全量 2675 tests、真实 Redis IT 7/7 + 同批 20/20；无 schema/API 变更；隔离资源已清理；本地提交未推送。
 > **2026-12-28 部署（OPS-REL-005，DOC-194）**：`df617526`/`40d2793c` 已推送并部署生产（CI 52237334322 success；backend `sha256:dde88875` healthy；生产定向验证 ToC 即时废码/单次消费 + toB 并发冷却/8 线程并发错误不绕过 PASS，临时数据清理恢复基线）；详见 `reports/production-deploy-redis-atomic-2026-12-28.md`。
+> **2026-12-28 本地追加（TOC-051，DOC-195）**：Refresh Token 轮换并发重放修复（`TokenBlacklistService.consumeIfActive` Redis SET NX PX 原子消费旧 jti；`AuthController.refresh` 原子消费替代两步检查/拉黑）；红 1F（expected 1 but was 2）→ 定向 8/8 + 34/34、后端全量 2680 tests、真实 Redis IT 8/8 + 同批 21/21；无 schema/API 变更；隔离资源已清理；本地提交未推送。
 
 ## 一、本轮 ToC 推进结果
 
