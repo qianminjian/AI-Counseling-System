@@ -7,6 +7,7 @@ import com.mindsafe.common.exception.BizException;
 import com.mindsafe.common.tenant.TenantContextHolder;
 import com.mindsafe.domain.mapper.TocFamilyAccountMapper;
 import com.mindsafe.service.auth.LoginLockoutService;
+import com.mindsafe.service.auth.TokenBlacklistService;
 import com.mindsafe.service.common.CounselingTimeZone;
 import com.mindsafe.service.security.FieldEncryptionService;
 import com.mindsafe.service.sms.PhoneVerificationService;
@@ -46,7 +47,8 @@ import static org.mockito.Mockito.when;
  * Redis 原子性收口真实 Redis 集成测试（TOC-050）。
  * <p>
  * 验证验证码失败计数原子化（并发不丢更新、第 5 次失败立即废码）、固定窗口限流/使用时长/登录锁定
- * 的 INCR+EXPIRE 单脚本原子 TTL、toC 验证码失败计数 TTL，以及会话记忆 push+expire 原子 TTL；
+ * 的 INCR+EXPIRE 单脚本原子 TTL、toC 验证码失败计数 TTL、会话记忆 push+expire 原子 TTL，
+ * 以及 refresh token 黑名单 SET NX PX 原子消费（TOC-051）；
  * 通过 {@link AbstractIntegrationTest} 的 CI_DB_URL/CI_REDIS_* 外置服务模式（CI service 或本地隔离实例）运行。
  */
 class RedisAtomicityIT extends AbstractIntegrationTest {
@@ -302,5 +304,51 @@ class RedisAtomicityIT extends AbstractIntegrationTest {
         } finally {
             TenantContextHolder.clear();
         }
+    }
+
+    @Test
+    @DisplayName("TOC-051 真实 Redis：refresh token 黑名单 SET NX PX 原子消费，8 线程并发仅 1 个成功")
+    void tokenBlacklistConsumeIfActiveAtomicOnRealRedis() throws Exception {
+        TokenBlacklistService service = new TokenBlacklistService(redisTemplate);
+        String jti = "it-refresh-" + UUID.randomUUID();
+        String key = "token:blacklist:jti:" + jti;
+        track(key);
+
+        int threads = 8;
+        ExecutorService pool = Executors.newFixedThreadPool(threads);
+        CountDownLatch ready = new CountDownLatch(threads);
+        CountDownLatch start = new CountDownLatch(1);
+        AtomicInteger consumed = new AtomicInteger();
+        List<Future<?>> futures = new ArrayList<>();
+        try {
+            for (int i = 0; i < threads; i++) {
+                futures.add(pool.submit(() -> {
+                    ready.countDown();
+                    try {
+                        if (!start.await(5, TimeUnit.SECONDS)) {
+                            throw new IllegalStateException("start latch timeout");
+                        }
+                        if (service.consumeIfActive(jti, 60_000L)) {
+                            consumed.incrementAndGet();
+                        }
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                        throw new IllegalStateException(e);
+                    }
+                }));
+            }
+            assertThat(ready.await(5, TimeUnit.SECONDS)).isTrue();
+            start.countDown();
+            for (Future<?> future : futures) {
+                future.get(10, TimeUnit.SECONDS);
+            }
+        } finally {
+            pool.shutdownNow();
+        }
+
+        assertThat(consumed.get()).isEqualTo(1);
+        assertThat(service.isBlacklisted(jti)).isTrue();
+        assertThat(redisTemplate.getExpire(key, TimeUnit.MILLISECONDS)).isBetween(1L, 60_000L);
+        assertThat(service.consumeIfActive(jti, 60_000L)).isFalse();
     }
 }

@@ -283,7 +283,10 @@ public class AuthController {
         if (parsed == null || parsed.tokenType() != TokenType.REFRESH) {
             throw new BizException(ErrorCode.UNAUTHORIZED, "刷新令牌无效或已过期，请重新登录");
         }
-        if (tokenBlacklistService.isBlacklisted(parsed.tokenId())) {
+        // TOC-051：refresh token 轮换改为 Redis SET NX PX 原子消费（原 isBlacklisted 检查与签发后
+        // blacklist 两步非原子，并发使用同一 refresh token 可同时通过检查并各自换发新令牌）。
+        // 消费失败即已使用/已拉黑/已过期，拒绝换发。
+        if (!tokenBlacklistService.consumeIfActive(parsed.tokenId(), jwtTokenProvider.getRemainingMs(rt))) {
             throw new BizException(ErrorCode.UNAUTHORIZED, "令牌已失效，请重新登录");
         }
 
@@ -298,12 +301,9 @@ public class AuthController {
             throw new BizException(ErrorCode.UNAUTHORIZED, "账号已禁用或不存在，请重新注册或联系支持");
         }
 
-        // 签发新双 token
+        // 签发新双 token（旧 refresh token 已被上方原子消费拉黑，防重放；AUDIT-P1-13 按 jti 粒度）
         String newAccess = businessAuthProvider.issueAccessToken(userId, userType, tenantId);
         String newRefresh = businessAuthProvider.issueRefreshToken(userId, userType, tenantId);
-
-        // 旧 refresh token 拉黑（防重放；AUDIT-P1-13 按 jti 粒度）
-        tokenBlacklistService.blacklist(parsed.tokenId(), jwtTokenProvider.getRemainingMs(rt));
 
         return ApiResponse.ok(Map.of("token", newAccess, "refreshToken", newRefresh));
     }

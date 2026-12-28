@@ -37,13 +37,24 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.data.redis.core.ValueOperations;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -491,24 +502,83 @@ class AuthControllerTest {
     }
 
     @Test
-    @DisplayName("refresh 已拉黑 → UNAUTHORIZED（防重放）")
+    @DisplayName("refresh 已消费/已拉黑 → UNAUTHORIZED（防重放）")
     void refresh_blacklisted() {
         when(jwtTokenProvider.parseOrNull(REFRESH_TOKEN)).thenReturn(refreshParsed());
-        when(tokenBlacklistService.isBlacklisted(REFRESH_JTI)).thenReturn(true);
+        when(jwtTokenProvider.getRemainingMs(REFRESH_TOKEN)).thenReturn(3600000L);
+        when(tokenBlacklistService.consumeIfActive(REFRESH_JTI, 3600000L)).thenReturn(false);
 
         assertThatThrownBy(() -> controller.refresh(new RefreshRequest(REFRESH_TOKEN)))
                 .isExactlyInstanceOf(BizException.class)
                 .extracting("code")
                 .isEqualTo(ErrorCode.UNAUTHORIZED.code());
         verify(tokenBlacklistService, never()).blacklist(anyString(), any(Long.class));
+        verify(businessAuthProvider, never()).issueAccessToken(any(), any(), any());
+        verify(businessAuthProvider, never()).issueRefreshToken(any(), any(), any());
     }
 
     @Test
-    @DisplayName("refresh 成功 → 新双 token + 旧 refresh 拉黑")
+    @DisplayName("refresh 并发使用同一 refresh token：原子消费仅一个请求成功（TOC-051）")
+    void refresh_concurrentReplayOnlyOneIssued() throws Exception {
+        StringRedisTemplate redis = mock(StringRedisTemplate.class);
+        @SuppressWarnings("unchecked")
+        ValueOperations<String, String> ops = mock(ValueOperations.class);
+        when(redis.opsForValue()).thenReturn(ops);
+        AtomicBoolean consumed = new AtomicBoolean(false);
+        CyclicBarrier bothChecked = new CyclicBarrier(2);
+        when(redis.hasKey("token:blacklist:jti:" + REFRESH_JTI)).thenAnswer(inv -> {
+            bothChecked.await(5, TimeUnit.SECONDS);
+            return consumed.get();
+        });
+        when(ops.setIfAbsent("token:blacklist:jti:" + REFRESH_JTI, "1", 3600000L, TimeUnit.MILLISECONDS))
+                .thenAnswer(inv -> consumed.compareAndSet(false, true));
+        AuthController isolated = new AuthController(jwtTokenProvider, businessAuthProvider,
+                trialAuthStrategy, trialAuthService, auditLogService, lockoutService,
+                guardianConsentService, new TokenBlacklistService(redis),
+                authUserService, loginOrchestrator, tocAccountGuard);
+        when(jwtTokenProvider.parseOrNull(REFRESH_TOKEN)).thenReturn(refreshParsed());
+        when(jwtTokenProvider.getRemainingMs(REFRESH_TOKEN)).thenReturn(3600000L);
+        when(businessAuthProvider.issueAccessToken(userId, "student", tenantId)).thenReturn("new-access");
+        when(businessAuthProvider.issueRefreshToken(userId, "student", tenantId)).thenReturn("new-refresh");
+
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        CountDownLatch start = new CountDownLatch(1);
+        AtomicInteger success = new AtomicInteger();
+        AtomicInteger rejected = new AtomicInteger();
+        try {
+            List<Future<?>> futures = new ArrayList<>();
+            for (int i = 0; i < 2; i++) {
+                futures.add(pool.submit(() -> {
+                    start.await(5, TimeUnit.SECONDS);
+                    try {
+                        isolated.refresh(new RefreshRequest(REFRESH_TOKEN));
+                        success.incrementAndGet();
+                    } catch (BizException e) {
+                        if (e.getCode() == ErrorCode.UNAUTHORIZED.code()) {
+                            rejected.incrementAndGet();
+                        }
+                    }
+                    return null;
+                }));
+            }
+            start.countDown();
+            for (Future<?> future : futures) {
+                future.get(10, TimeUnit.SECONDS);
+            }
+        } finally {
+            pool.shutdownNow();
+        }
+
+        assertThat(success.get()).isEqualTo(1);
+        assertThat(rejected.get()).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("refresh 成功 → 原子消费旧 refresh（SET NX PX）+ 新双 token")
     void refresh_success() {
         when(jwtTokenProvider.parseOrNull(REFRESH_TOKEN)).thenReturn(refreshParsed());
-        when(tokenBlacklistService.isBlacklisted(REFRESH_JTI)).thenReturn(false);
         when(jwtTokenProvider.getRemainingMs(REFRESH_TOKEN)).thenReturn(3600000L);
+        when(tokenBlacklistService.consumeIfActive(REFRESH_JTI, 3600000L)).thenReturn(true);
         when(businessAuthProvider.issueAccessToken(userId, "student", tenantId)).thenReturn("new-access");
         when(businessAuthProvider.issueRefreshToken(userId, "student", tenantId)).thenReturn("new-refresh");
 
@@ -517,7 +587,9 @@ class AuthControllerTest {
         assertThat(resp.code()).isEqualTo(0);
         assertEquals("new-access", resp.data().get("token"));
         assertEquals("new-refresh", resp.data().get("refreshToken"));
-        verify(tokenBlacklistService).blacklist(REFRESH_JTI, 3600000L);
+        verify(tokenBlacklistService).consumeIfActive(REFRESH_JTI, 3600000L);
+        verify(tokenBlacklistService, never()).isBlacklisted(eq(REFRESH_JTI));
+        verify(tokenBlacklistService, never()).blacklist(anyString(), any(Long.class));
     }
 
     @Test
@@ -526,7 +598,8 @@ class AuthControllerTest {
         UUID accountId = UUID.randomUUID();
         when(jwtTokenProvider.parseOrNull(REFRESH_TOKEN)).thenReturn(
                 new JwtTokenProvider.ParsedToken(REFRESH_JTI, accountId, "toc_parent", null, TokenType.REFRESH));
-        when(tokenBlacklistService.isBlacklisted(REFRESH_JTI)).thenReturn(false);
+        when(jwtTokenProvider.getRemainingMs(REFRESH_TOKEN)).thenReturn(3600000L);
+        when(tokenBlacklistService.consumeIfActive(REFRESH_JTI, 3600000L)).thenReturn(true);
         when(tocAccountGuard.isActiveFamilyAccount(accountId)).thenReturn(false);
 
         assertThatThrownBy(() -> controller.refresh(new RefreshRequest(REFRESH_TOKEN)))
@@ -542,9 +615,9 @@ class AuthControllerTest {
         UUID accountId = UUID.randomUUID();
         when(jwtTokenProvider.parseOrNull(REFRESH_TOKEN)).thenReturn(
                 new JwtTokenProvider.ParsedToken(REFRESH_JTI, accountId, "toc_parent", null, TokenType.REFRESH));
-        when(tokenBlacklistService.isBlacklisted(REFRESH_JTI)).thenReturn(false);
-        when(tocAccountGuard.isActiveFamilyAccount(accountId)).thenReturn(true);
         when(jwtTokenProvider.getRemainingMs(REFRESH_TOKEN)).thenReturn(3600000L);
+        when(tokenBlacklistService.consumeIfActive(REFRESH_JTI, 3600000L)).thenReturn(true);
+        when(tocAccountGuard.isActiveFamilyAccount(accountId)).thenReturn(true);
         when(businessAuthProvider.issueAccessToken(accountId, "toc_parent", null)).thenReturn("toc-new-access");
         when(businessAuthProvider.issueRefreshToken(accountId, "toc_parent", null)).thenReturn("toc-new-refresh");
 
@@ -552,6 +625,7 @@ class AuthControllerTest {
 
         assertThat(resp.data().get("token")).isEqualTo("toc-new-access");
         verify(tocAccountGuard).isActiveFamilyAccount(accountId);
+        verify(tokenBlacklistService).consumeIfActive(REFRESH_JTI, 3600000L);
     }
 
     // ===== logout =====

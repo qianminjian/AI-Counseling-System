@@ -46,4 +46,24 @@ public class TokenBlacklistService {
     public boolean isBlacklisted(String tokenId) {
         return Boolean.TRUE.equals(redisTemplate.hasKey(BLACKLIST_PREFIX + tokenId));
     }
+
+    /**
+     * TOC-051：原子消费 jti（refresh token 轮换防并发重放）。
+     * <p>
+     * 使用 Redis {@code SET key 1 NX PX remainingMs}：仅当该 jti 尚未被消费/拉黑时写入并返回 true。
+     * 并发使用同一 refresh token 时只有一个请求返回 true，其余返回 false（视为已失效）。
+     * Redis 异常/空结果按消费失败处理（fail-closed）。
+     */
+    public boolean consumeIfActive(String tokenId, long remainingMs) {
+        if (remainingMs <= 0) {
+            return false;
+        }
+        Boolean acquired = redisTemplate.opsForValue().setIfAbsent(
+                BLACKLIST_PREFIX + tokenId,
+                "1",
+                remainingMs,
+                TimeUnit.MILLISECONDS
+        );
+        return Boolean.TRUE.equals(acquired);
+    }
 }

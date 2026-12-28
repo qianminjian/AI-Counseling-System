@@ -68,4 +68,40 @@ class TokenBlacklistServiceTest {
         service.isBlacklisted("jti-xyz");
         verify(redisTemplate).hasKey("token:blacklist:jti:jti-xyz");
     }
+
+    @Test
+    @DisplayName("consumeIfActive：SET NX PX 原子消费，首次成功返回 true")
+    void consumeIfActiveSetsNxWithTtl() {
+        when(valueOps.setIfAbsent("token:blacklist:jti:jti-abc", "1", 300_000L, TimeUnit.MILLISECONDS))
+                .thenReturn(true);
+
+        assertThat(service.consumeIfActive("jti-abc", 300_000L)).isTrue();
+        verify(valueOps).setIfAbsent("token:blacklist:jti:jti-abc", "1", 300_000L, TimeUnit.MILLISECONDS);
+    }
+
+    @Test
+    @DisplayName("consumeIfActive：已消费/已拉黑（SET NX 失败）返回 false")
+    void consumeIfActiveAlreadyConsumedReturnsFalse() {
+        when(valueOps.setIfAbsent("token:blacklist:jti:jti-abc", "1", 300_000L, TimeUnit.MILLISECONDS))
+                .thenReturn(false);
+
+        assertThat(service.consumeIfActive("jti-abc", 300_000L)).isFalse();
+    }
+
+    @Test
+    @DisplayName("consumeIfActive：Redis 返回 null 按消费失败（fail-closed）")
+    void consumeIfActiveNullReturnsFalse() {
+        when(valueOps.setIfAbsent("token:blacklist:jti:jti-abc", "1", 300_000L, TimeUnit.MILLISECONDS))
+                .thenReturn(null);
+
+        assertThat(service.consumeIfActive("jti-abc", 300_000L)).isFalse();
+    }
+
+    @Test
+    @DisplayName("consumeIfActive：剩余有效期 ≤ 0 不写 Redis 且返回 false")
+    void consumeIfActiveSkipsExpired() {
+        assertThat(service.consumeIfActive("jti-abc", 0L)).isFalse();
+        assertThat(service.consumeIfActive("jti-abc", -1L)).isFalse();
+        verify(valueOps, never()).setIfAbsent(anyString(), anyString(), anyLong(), any(TimeUnit.class));
+    }
 }
