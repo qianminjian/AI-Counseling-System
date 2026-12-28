@@ -11,6 +11,7 @@ import org.springframework.ai.chat.messages.*;
 import org.springframework.data.redis.core.Cursor;
 import org.springframework.data.redis.core.ScanOptions;
 import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.data.redis.core.script.DefaultRedisScript;
 
 import java.time.Duration;
 import java.util.ArrayList;
@@ -41,6 +42,30 @@ public class RedisChatMemoryRepository implements ChatMemoryRepository, ChatMemo
      * v1 = {role, content}；新增字段必须升版本并保证旧版本可读 */
     private static final int SCHEMA_VERSION = 1;
     private static final Duration DEFAULT_TTL = Duration.ofHours(2);
+
+    /**
+     * TOC-050：全量覆盖写单脚本原子执行（DEL + 逐条 RPUSH + PEXPIRE），
+     * 避免 delete/rightPushAll/expire 分步中断导致无 TTL 残留或写入中间态空读。
+     * ARGV[1]=TTL 毫秒，ARGV[2..]=JSON 消息。
+     */
+    private static final DefaultRedisScript<Long> SAVE_ALL_SCRIPT = new DefaultRedisScript<>(
+            "redis.call('del', KEYS[1]) "
+                    + "if #ARGV > 1 then "
+                    + "  for i = 2, #ARGV do redis.call('rpush', KEYS[1], ARGV[i]) end "
+                    + "  redis.call('pexpire', KEYS[1], ARGV[1]) "
+                    + "end "
+                    + "return #ARGV - 1",
+            Long.class);
+
+    /**
+     * TOC-050：原子追加 RPUSH + PEXPIRE，避免 push 成功但 expire 失败导致会话记忆永久留存。
+     * ARGV[1]=TTL 毫秒，ARGV[2]=JSON 消息。
+     */
+    private static final DefaultRedisScript<Long> APPEND_SCRIPT = new DefaultRedisScript<>(
+            "redis.call('rpush', KEYS[1], ARGV[2]) "
+                    + "redis.call('pexpire', KEYS[1], ARGV[1]) "
+                    + "return 1",
+            Long.class);
 
     private final StringRedisTemplate redisTemplate;
     private final ObjectMapper objectMapper;
@@ -79,10 +104,8 @@ public class RedisChatMemoryRepository implements ChatMemoryRepository, ChatMemo
     public void saveAll(String conversationId, List<Message> messages) {
         String key = buildKey(conversationId);
 
-        // 先删除旧数据，再写入新数据（全量覆盖，与 MessageWindowChatMemory 语义一致）
-        redisTemplate.delete(key);
-
         if (messages == null || messages.isEmpty()) {
+            redisTemplate.delete(key);
             return;
         }
 
@@ -95,10 +118,19 @@ public class RedisChatMemoryRepository implements ChatMemoryRepository, ChatMemo
             }
         }
 
-        if (!jsonMessages.isEmpty()) {
-            redisTemplate.opsForList().rightPushAll(key, jsonMessages);
-            redisTemplate.expire(key, ttl);
+        if (jsonMessages.isEmpty()) {
+            // 全量覆盖语义：所有消息序列化失败时仍删除旧数据
+            redisTemplate.delete(key);
+            return;
         }
+
+        // TOC-050：DEL + RPUSH + PEXPIRE 单脚本原子执行（全量覆盖，与 MessageWindowChatMemory 语义一致）
+        Object[] args = new Object[jsonMessages.size() + 1];
+        args[0] = String.valueOf(ttl.toMillis());
+        for (int i = 0; i < jsonMessages.size(); i++) {
+            args[i + 1] = jsonMessages.get(i);
+        }
+        redisTemplate.execute(SAVE_ALL_SCRIPT, List.of(key), args);
     }
 
     @Override
@@ -117,8 +149,9 @@ public class RedisChatMemoryRepository implements ChatMemoryRepository, ChatMemo
     public void append(String conversationId, Message message) {
         String key = buildKey(conversationId);
         try {
-            redisTemplate.opsForList().rightPush(key, serializeMessage(message));
-            redisTemplate.expire(key, ttl);
+            String json = serializeMessage(message);
+            // TOC-050：RPUSH + PEXPIRE 单脚本原子执行，避免追加成功后 TTL 未设置导致记忆永久留存
+            redisTemplate.execute(APPEND_SCRIPT, List.of(key), String.valueOf(ttl.toMillis()), json);
         } catch (JsonProcessingException e) {
             log.warn("追加记忆消息序列化失败，跳过: conversationId={}, error={}", conversationId, e.getMessage());
         }

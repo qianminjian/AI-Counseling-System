@@ -6,17 +6,21 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.ValueOperations;
 
 import java.time.Duration;
+import java.util.List;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -48,24 +52,30 @@ class UsageTimeLimitServiceTest {
     }
 
     @Test
-    @DisplayName("addUsage：首次累加设置 TTL（increment 返回 seconds 本身）")
+    @DisplayName("TOC-050 addUsage：单脚本原子 INCRBY+首次 EXPIRE（TTL 2 天），首次累加生效")
     void addUsage_first() {
-        when(valueOps.increment(anyString(), any(Long.class))).thenReturn(10L);
+        when(redisTemplate.execute(any(), anyList(), any(Object[].class))).thenReturn(10L);
 
         service.addUsage(tenantId, userId, 10);
 
-        verify(valueOps).increment(anyString(), org.mockito.ArgumentMatchers.eq(10L));
-        verify(redisTemplate).expire(anyString(), org.mockito.ArgumentMatchers.any());
+        ArgumentCaptor<List<String>> keysCaptor = ArgumentCaptor.forClass(List.class);
+        verify(redisTemplate).execute(any(), keysCaptor.capture(), eq("10"), eq("172800"));
+        assertThat(keysCaptor.getValue()).hasSize(1);
+        assertThat(keysCaptor.getValue().get(0)).startsWith("usage:time:" + tenantId + ":" + userId + ":");
+        verify(valueOps, never()).increment(anyString(), any(Long.class));
+        verify(redisTemplate, never()).expire(anyString(), any());
     }
 
     @Test
-    @DisplayName("addUsage：非首次累加不重设 TTL")
+    @DisplayName("TOC-050 addUsage：非首次累加仍走同一原子脚本（脚本内仅首次 EXPIRE），不单独 expire")
     void addUsage_again() {
-        when(valueOps.increment(anyString(), any(Long.class))).thenReturn(20L);
+        when(redisTemplate.execute(any(), anyList(), any(Object[].class))).thenReturn(20L);
 
         service.addUsage(tenantId, userId, 10);
 
-        verify(redisTemplate, never()).expire(anyString(), org.mockito.ArgumentMatchers.any());
+        verify(redisTemplate).execute(any(), anyList(), eq("10"), eq("172800"));
+        verify(valueOps, never()).increment(anyString(), any(Long.class));
+        verify(redisTemplate, never()).expire(anyString(), any());
     }
 
     @Test
@@ -74,12 +84,13 @@ class UsageTimeLimitServiceTest {
         service.addUsage(tenantId, userId, 0);
         service.addUsage(tenantId, userId, -5);
         verify(valueOps, never()).increment(anyString(), any(Long.class));
+        verify(redisTemplate, never()).execute(any(), anyList(), any(Object[].class));
     }
 
     @Test
     @DisplayName("addUsage：Redis 异常 fail-open 并记录计数")
     void addUsage_redisError() {
-        when(valueOps.increment(anyString(), any(Long.class))).thenThrow(new RuntimeException("conn refused"));
+        when(redisTemplate.execute(any(), anyList(), any(Object[].class))).thenThrow(new RuntimeException("conn refused"));
 
         service.addUsage(tenantId, userId, 10);
 

@@ -60,16 +60,27 @@ class LoginLockoutServiceTest {
 
     @Test
     void 首次失败设置过期时间() {
-        when(valueOperations.increment("login_fail:user1")).thenReturn(1L);
+        when(redisTemplate.execute(any(), anyList(), any(Object[].class))).thenReturn(1L);
+
         service.recordFailure("user1");
-        verify(redisTemplate).expire("login_fail:user1", Duration.ofMinutes(15));
+
+        verify(redisTemplate).execute(any(), org.mockito.ArgumentMatchers.eq(java.util.List.of("login_fail:user1")),
+                org.mockito.ArgumentMatchers.eq("900"));
+        verify(valueOperations, never()).increment(anyString());
+        verify(redisTemplate, never()).expire(anyString(), any(Duration.class));
     }
 
     @Test
     void 非首次失败不重置过期时间() {
-        when(valueOperations.increment("login_fail:user1")).thenReturn(3L);
+        when(redisTemplate.execute(any(), anyList(), any(Object[].class))).thenReturn(3L);
+
         service.recordFailure("user1");
+
+        // TOC-050：非首次失败仍走同一原子脚本（脚本内仅 c==1 时 EXPIRE），不再单独调用 expire
+        verify(redisTemplate).execute(any(), org.mockito.ArgumentMatchers.eq(java.util.List.of("login_fail:user1")),
+                org.mockito.ArgumentMatchers.eq("900"));
         verify(redisTemplate, never()).expire(anyString(), any(Duration.class));
+        verify(valueOperations, never()).increment(anyString());
     }
 
     @Test

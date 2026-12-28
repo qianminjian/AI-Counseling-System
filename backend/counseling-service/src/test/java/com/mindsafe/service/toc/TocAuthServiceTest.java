@@ -67,7 +67,7 @@ class TocAuthServiceTest {
         when(redisTemplate.opsForValue()).thenReturn(valueOps);
         // 默认模拟冷却键可成功抢占；冷却/并发用例单独覆盖为 false
         when(valueOps.setIfAbsent(anyString(), anyString(), any(Duration.class))).thenReturn(true);
-        // 默认模拟验证码原子消费成功（Lua compare-and-delete 返回 1）；并发重放用例单独覆盖为 0
+        // 默认模拟验证码单脚本原子校验成功（TOC-050 Lua 返回 1）；错误/超限/并发用例单独覆盖
         when(redisTemplate.execute(any(), anyList(), any(Object[].class))).thenReturn(1L);
         encService = mock(FieldEncryptionService.class);
         when(encService.encrypt(anyString())).thenAnswer(i -> i.getArgument(0)); // 透传（测试环境 encryption disabled）
@@ -89,7 +89,10 @@ class TocAuthServiceTest {
         assertThat(result.get("phone")).isEqualTo("138****8000");
         assertThat((String) result.get("code")).matches("^\\d{6}$");
         verify(smsService).sendVerificationCode(eq("13800138000"), eq((String) result.get("code")), anyString());
-        verify(valueOps).set(eq("toccode:13800138000"), any(String.class), any());
+        // TOC-050：验证码写入 + 清除旧失败计数改单脚本原子执行
+        verify(redisTemplate).execute(any(),
+                eq(java.util.List.of("toccode:13800138000", "toccode:13800138000:attempts")),
+                eq((String) result.get("code")), eq("300"));
     }
 
     @Test
@@ -113,7 +116,9 @@ class TocAuthServiceTest {
 
         assertThat(result).doesNotContainKey("code");
         verify(smsService).sendVerificationCode(eq("13800138000"), anyString(), anyString());
-        verify(valueOps).set(eq("toccode:13800138000"), any(String.class), any());
+        verify(redisTemplate).execute(any(),
+                eq(java.util.List.of("toccode:13800138000", "toccode:13800138000:attempts")),
+                anyString(), eq("300"));
     }
 
     @Test
@@ -171,7 +176,6 @@ class TocAuthServiceTest {
     @Test
     @DisplayName("register：验证码正确 → 创建账号")
     void registerOk() {
-        when(valueOps.get("toccode:13800138000")).thenReturn("123456");
         when(accountMapper.selectOne(any())).thenReturn(null);
         TocFamilyAccount account = service.register("13800138000", "123456");
         assertThat(account.getPhone()).isEqualTo("13800138000");
@@ -182,7 +186,7 @@ class TocAuthServiceTest {
     @Test
     @DisplayName("register：验证码错误拒绝")
     void registerWrongCode() {
-        when(valueOps.get("toccode:13800138000")).thenReturn("654321");
+        when(redisTemplate.execute(any(), anyList(), any(Object[].class))).thenReturn(0L);
         assertThatThrownBy(() -> service.register("13800138000", "123456"))
                 .isInstanceOf(BizException.class)
                 .hasMessageContaining("验证码");
@@ -191,7 +195,6 @@ class TocAuthServiceTest {
     @Test
     @DisplayName("register：重复手机号拒绝")
     void registerDuplicate() {
-        when(valueOps.get("toccode:13800138000")).thenReturn("123456");
         when(accountMapper.selectOne(any())).thenReturn(new TocFamilyAccount());
         assertThatThrownBy(() -> service.register("13800138000", "123456"))
                 .isInstanceOf(BizException.class)
@@ -201,7 +204,6 @@ class TocAuthServiceTest {
     @Test
     @DisplayName("login：验证码正确返回账号")
     void loginOk() {
-        when(valueOps.get("toccode:13800138000")).thenReturn("123456");
         TocFamilyAccount existing = new TocFamilyAccount();
         existing.setPhone("13800138000");
         existing.setStatus(TocFamilyAccount.STATUS_ACTIVE);
@@ -212,7 +214,6 @@ class TocAuthServiceTest {
     @Test
     @DisplayName("login：未注册账号拒绝")
     void loginNotFound() {
-        when(valueOps.get("toccode:13800138000")).thenReturn("123456");
         when(accountMapper.selectOne(any())).thenReturn(null);
         assertThatThrownBy(() -> service.login("13800138000", "123456"))
                 .isInstanceOf(BizException.class)
@@ -234,20 +235,39 @@ class TocAuthServiceTest {
     @Test
     @DisplayName("发布就绪加固：验证码连续错误 5 次锁定并清除验证码")
     void verifyCodeTooManyAttemptsInvalidatesCode() {
-        when(valueOps.get("toccode:13800138000")).thenReturn("654321");
-        when(valueOps.increment("toccode:13800138000:attempts")).thenReturn(5L);
+        // TOC-050：第 5 次失败由单脚本原子废码并返回 -3
+        when(redisTemplate.execute(any(), anyList(), any(Object[].class))).thenReturn(-3L);
 
         assertThatThrownBy(() -> service.login("13800138000", "123456"))
                 .isInstanceOf(BizException.class)
                 .hasMessageContaining("次数过多");
-        verify(redisTemplate).delete("toccode:13800138000");
-        verify(redisTemplate).delete("toccode:13800138000:attempts");
+        verify(redisTemplate).execute(any(),
+                eq(java.util.List.of("toccode:13800138000", "toccode:13800138000:attempts")),
+                eq("123456"), eq("5"), eq("300"));
+        // 废码与计数清理已在脚本内原子完成，不再单独 delete
+        verify(redisTemplate, never()).delete("toccode:13800138000");
+        verify(redisTemplate, never()).delete("toccode:13800138000:attempts");
+    }
+
+    @Test
+    @DisplayName("TOC-050 验证码校验单脚本原子执行（不先 GET 非原子比较，不调用 increment/expire）")
+    void verifyCodeWrongAttemptUsesAtomicScript() {
+        when(redisTemplate.execute(any(), anyList(), any(Object[].class))).thenReturn(0L);
+
+        assertThatThrownBy(() -> service.login("13800138000", "123456"))
+                .isInstanceOf(BizException.class)
+                .hasMessageContaining("验证码错误或已过期");
+        verify(redisTemplate).execute(any(),
+                eq(java.util.List.of("toccode:13800138000", "toccode:13800138000:attempts")),
+                eq("123456"), eq("5"), eq("300"));
+        verify(valueOps, never()).get("toccode:13800138000");
+        verify(valueOps, never()).increment(anyString());
+        verify(redisTemplate, never()).expire(anyString(), any(Duration.class));
     }
 
     @Test
     @DisplayName("发布就绪加固：并发重复注册唯一约束冲突 → 业务错误而非 500")
     void registerConcurrentDuplicate() {
-        when(valueOps.get("toccode:13800138000")).thenReturn("123456");
         when(accountMapper.selectOne(any())).thenReturn(null);
         when(accountMapper.insert(any(TocFamilyAccount.class)))
                 .thenThrow(new org.springframework.dao.DuplicateKeyException("dup"));
@@ -260,8 +280,8 @@ class TocAuthServiceTest {
     @Test
     @DisplayName("TOC-UP-033 验证码校验成功后原子消费：并发重放仅首个请求成功，落败请求不查询账号")
     void verifyCodeConcurrentReplayRejected() {
-        when(valueOps.get("toccode:13800138000")).thenReturn("123456");
-        when(redisTemplate.execute(any(), anyList(), any(Object[].class))).thenReturn(0L);
+        // TOC-050：并发消费后脚本见不到验证码返回 -1，落败请求不查询账号
+        when(redisTemplate.execute(any(), anyList(), any(Object[].class))).thenReturn(-1L);
         TocFamilyAccount existing = new TocFamilyAccount();
         existing.setPhone("13800138000");
         existing.setStatus(TocFamilyAccount.STATUS_ACTIVE);
@@ -290,7 +310,6 @@ class TocAuthServiceTest {
     @Test
     @DisplayName("login：禁用账号拒绝")
     void loginDisabled() {
-        when(valueOps.get("toccode:13800138000")).thenReturn("123456");
         TocFamilyAccount existing = new TocFamilyAccount();
         existing.setStatus(TocFamilyAccount.STATUS_DISABLED);
         when(accountMapper.selectOne(any())).thenReturn(existing);
@@ -341,7 +360,6 @@ class TocAuthServiceTest {
                 new FieldEncryptionService(true, REAL_ENC_KEY_BASE64, 1, "", new StandardEnvironment());
         TocAuthService encryptedAuth = encryptedService(realEncryption);
         String phone = "13900000001";
-        when(valueOps.get("toccode:" + phone)).thenReturn("123456");
         when(accountMapper.selectOne(any())).thenReturn(null);
 
         String[] storedPhoneRef = new String[1];
@@ -367,7 +385,6 @@ class TocAuthServiceTest {
                 new FieldEncryptionService(true, REAL_ENC_KEY_BASE64, 1, "", new StandardEnvironment());
         TocAuthService encryptedAuth = encryptedService(realEncryption);
         String phone = "13900000002";
-        when(valueOps.get("toccode:" + phone)).thenReturn("123456");
         when(accountMapper.selectOne(any())).thenReturn(null);
 
         String[] storedPhoneRef = new String[1];

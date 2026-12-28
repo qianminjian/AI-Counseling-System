@@ -3,9 +3,11 @@ package com.mindsafe.service.auth;
 import com.mindsafe.common.dto.ErrorCode;
 import com.mindsafe.common.exception.BizException;
 import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.data.redis.core.script.DefaultRedisScript;
 import org.springframework.stereotype.Service;
 
 import java.time.Duration;
+import java.util.List;
 
 /**
  * 登录失败锁定服务（AUTH-012）
@@ -17,6 +19,16 @@ public class LoginLockoutService implements LoginRateLimiter {
     private static final String KEY_PREFIX = "login_fail:";
     private static final int MAX_ATTEMPTS = 5;
     private static final Duration LOCK_DURATION = Duration.ofMinutes(15);
+
+    /**
+     * TOC-050：失败计数单脚本原子 INCR + 首次 EXPIRE，避免两步之间异常/中断导致计数键无 TTL
+     * （连续失败锁定退化为永久锁定，需人工删 Redis 键才能恢复登录）。
+     */
+    private static final DefaultRedisScript<Long> RECORD_FAILURE_SCRIPT = new DefaultRedisScript<>(
+            "local c = redis.call('incr', KEYS[1]) "
+                    + "if c == 1 then redis.call('expire', KEYS[1], ARGV[1]) end "
+                    + "return c",
+            Long.class);
 
     private final StringRedisTemplate redisTemplate;
 
@@ -44,10 +56,9 @@ public class LoginLockoutService implements LoginRateLimiter {
      */
     public void recordFailure(String identifier) {
         String key = KEY_PREFIX + identifier;
-        Long count = redisTemplate.opsForValue().increment(key);
-        if (count != null && count == 1) {
-            redisTemplate.expire(key, LOCK_DURATION);
-        }
+        // TOC-050：INCR + 首次 EXPIRE 单脚本原子执行
+        redisTemplate.execute(RECORD_FAILURE_SCRIPT, List.of(key),
+                String.valueOf(LOCK_DURATION.getSeconds()));
     }
 
     /**

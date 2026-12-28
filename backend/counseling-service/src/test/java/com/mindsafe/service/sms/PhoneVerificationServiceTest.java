@@ -20,7 +20,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
-import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.inOrder;
@@ -67,7 +66,7 @@ class PhoneVerificationServiceTest {
                 .isEqualTo(ErrorCode.INTERNAL_ERROR.code());
 
         verify(redisTemplate).delete("sms:cooldown:13812347890");
-        verify(valueOps, never()).set(anyString(), anyString(), eq(5L), eq(TimeUnit.MINUTES));
+        verify(redisTemplate, never()).execute(any(), anyList(), any(Object[].class));
     }
 
     @Test
@@ -83,8 +82,8 @@ class PhoneVerificationServiceTest {
         InOrder inOrder = inOrder(valueOps, smsService, redisTemplate);
         inOrder.verify(valueOps).setIfAbsent(eq("sms:cooldown:13812347890"), eq("1"), eq(60L), eq(TimeUnit.SECONDS));
         inOrder.verify(smsService).sendVerificationCode(eq("13812347890"), anyString(), eq("家长身份验证"));
-        inOrder.verify(valueOps).set(eq("sms:code:13812347890"), anyString(), eq(5L), eq(TimeUnit.MINUTES));
-        inOrder.verify(redisTemplate).delete("sms:attempt:13812347890");
+        inOrder.verify(redisTemplate).execute(any(),
+                eq(List.of("sms:code:13812347890", "sms:attempt:13812347890")), anyString(), eq("300"));
     }
 
     @Test
@@ -139,8 +138,8 @@ class PhoneVerificationServiceTest {
         InOrder inOrder = inOrder(valueOps, smsService, redisTemplate);
         inOrder.verify(valueOps).setIfAbsent(eq("sms:cooldown:13812347890"), eq("1"), eq(60L), eq(TimeUnit.SECONDS));
         inOrder.verify(smsService).sendVerificationCode(eq("13812347890"), anyString(), eq("家长身份验证"));
-        inOrder.verify(valueOps).set(eq("sms:code:13812347890"), anyString(), eq(5L), eq(TimeUnit.MINUTES));
-        inOrder.verify(redisTemplate).delete("sms:attempt:13812347890");
+        inOrder.verify(redisTemplate).execute(any(),
+                eq(List.of("sms:code:13812347890", "sms:attempt:13812347890")), anyString(), eq("300"));
     }
 
     @Test
@@ -157,31 +156,63 @@ class PhoneVerificationServiceTest {
                 .isEqualTo(ErrorCode.INTERNAL_ERROR.code());
 
         verify(redisTemplate).delete("sms:cooldown:13812347890");
-        verify(valueOps, never()).set(anyString(), anyString(), anyLong(), any(TimeUnit.class));
+        verify(redisTemplate, never()).execute(any(), anyList(), any(Object[].class));
     }
 
     @Test
-    @DisplayName("TOC-049 验证码校验成功：Lua 原子比对并消费（compare-and-delete）")
+    @DisplayName("TOC-050 验证码校验成功：单脚本原子比对并消费（返回 1）")
     void verifyCode_success_consumesAtomically() {
-        when(valueOps.get("sms:attempt:13812347890")).thenReturn(null);
-        when(valueOps.get("sms:code:13812347890")).thenReturn("123456");
         when(redisTemplate.execute(any(), anyList(), any(Object[].class))).thenReturn(1L);
 
         boolean ok = service.verifyCode("13812347890", "123456");
 
         assertThat(ok).isTrue();
-        verify(redisTemplate).execute(any(), anyList(), any(Object[].class));
-        verify(redisTemplate).delete("sms:attempt:13812347890");
-        verify(redisTemplate, never()).delete("sms:code:13812347890");
+        verify(redisTemplate).execute(any(),
+                eq(List.of("sms:code:13812347890", "sms:attempt:13812347890")),
+                eq("123456"), eq("5"), eq("300"));
+        verify(valueOps, never()).get(anyString());
+        verify(redisTemplate, never()).delete(anyString());
     }
 
     @Test
-    @DisplayName("TOC-049 验证码已被并发消费（Lua 返回 0）→ 校验失败，无法重放")
-    void verifyCode_alreadyConsumed_returnsFalse() {
-        when(valueOps.get("sms:attempt:13812347890")).thenReturn(null);
-        when(valueOps.get("sms:code:13812347890")).thenReturn("123456");
+    @DisplayName("TOC-050 验证码错误：脚本返回 0 → 校验失败（失败计数在脚本内原子累加）")
+    void verifyCode_wrongCode_returnsFalse() {
         when(redisTemplate.execute(any(), anyList(), any(Object[].class))).thenReturn(0L);
 
+        assertThat(service.verifyCode("13812347890", "000000")).isFalse();
+        verify(redisTemplate).execute(any(), anyList(), any(Object[].class));
+    }
+
+    @Test
+    @DisplayName("TOC-050 验证码不存在或已过期（脚本返回 -1）→ 校验失败")
+    void verifyCode_noCodeOrExpired_returnsFalse() {
+        when(redisTemplate.execute(any(), anyList(), any(Object[].class))).thenReturn(-1L);
+
         assertThat(service.verifyCode("13812347890", "123456")).isFalse();
+    }
+
+    @Test
+    @DisplayName("TOC-050 失败次数已超限/本次达到上限（脚本返回 -2/-3）→ 校验失败")
+    void verifyCode_attemptsExhausted_returnsFalse() {
+        when(redisTemplate.execute(any(), anyList(), any(Object[].class))).thenReturn(-2L, -3L);
+
+        assertThat(service.verifyCode("13812347890", "123456")).isFalse();
+        assertThat(service.verifyCode("13812347890", "123456")).isFalse();
+    }
+
+    @Test
+    @DisplayName("TOC-050 Lua 返回 null（异常降级/未返回）→ 失败，不误放行")
+    void verifyCode_nullScriptResult_returnsFalse() {
+        when(redisTemplate.execute(any(), anyList(), any(Object[].class))).thenReturn(null);
+
+        assertThat(service.verifyCode("13812347890", "123456")).isFalse();
+    }
+
+    @Test
+    @DisplayName("TOC-050 手机号/验证码为 null → 直接 false，不访问 Redis")
+    void verifyCode_nullArgs_returnsFalse() {
+        assertThat(service.verifyCode(null, "123456")).isFalse();
+        assertThat(service.verifyCode("13812347890", null)).isFalse();
+        verify(redisTemplate, never()).execute(any(), anyList(), any(Object[].class));
     }
 }

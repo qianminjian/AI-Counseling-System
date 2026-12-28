@@ -27,6 +27,7 @@ import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -62,16 +63,20 @@ class RedisChatMemoryRepositoryTest {
     }
 
     @Test
-    @DisplayName("B3: 有租户上下文 → key 为 chat:memory:{tenantId}:{conversationId}")
+    @DisplayName("TOC-050 B3: 有租户上下文 → saveAll 单脚本原子写 chat:memory:{tenantId}:{conversationId}")
     void saveAll_usesTenantSegmentedKey() {
         TenantContextHolder.set(tenantId);
 
         repository.saveAll(conversationId, List.of(new UserMessage("你好")));
 
-        org.mockito.ArgumentCaptor<String> keyCaptor = org.mockito.ArgumentCaptor.forClass(String.class);
-        verify(listOperations).rightPushAll(keyCaptor.capture(), anyList());
-        assertThat(keyCaptor.getValue()).isEqualTo("chat:memory:" + tenantId + ":" + conversationId);
-        verify(redisTemplate).delete("chat:memory:" + tenantId + ":" + conversationId);
+        String expectedKey = "chat:memory:" + tenantId + ":" + conversationId;
+        org.mockito.ArgumentCaptor<List<String>> keysCaptor = org.mockito.ArgumentCaptor.forClass(List.class);
+        verify(redisTemplate).execute(any(), keysCaptor.capture(), eq("7200000"), anyString());
+        assertThat(keysCaptor.getValue()).containsExactly(expectedKey);
+        // TOC-050：DEL + RPUSH + PEXPIRE 在脚本内原子执行，不再分步 delete/rightPushAll/expire
+        verify(redisTemplate, never()).delete(expectedKey);
+        verify(listOperations, never()).rightPushAll(anyString(), anyList());
+        verify(redisTemplate, never()).expire(anyString(), any(Duration.class));
     }
 
     @Test
@@ -79,26 +84,38 @@ class RedisChatMemoryRepositoryTest {
     void saveAll_fallsBackToSystemSegment() {
         repository.saveAll(conversationId, List.of(new UserMessage("你好")));
 
-        org.mockito.ArgumentCaptor<String> keyCaptor = org.mockito.ArgumentCaptor.forClass(String.class);
-        verify(listOperations).rightPushAll(keyCaptor.capture(), anyList());
-        assertThat(keyCaptor.getValue()).isEqualTo("chat:memory:system:" + conversationId);
+        org.mockito.ArgumentCaptor<List<String>> keysCaptor = org.mockito.ArgumentCaptor.forClass(List.class);
+        verify(redisTemplate).execute(any(), keysCaptor.capture(), eq("7200000"), anyString());
+        assertThat(keysCaptor.getValue()).containsExactly("chat:memory:system:" + conversationId);
     }
 
     @Test
-    @DisplayName("B3: 序列化契约 golden——JSON 含 schemaVersion=1/role/content，TTL 2h")
+    @DisplayName("B3: 序列化契约 golden——JSON 含 schemaVersion=1/role/content，TTL 2h（原子脚本 PEXPIRE）")
     void saveAll_serializesWithSchemaVersion() {
         TenantContextHolder.set(tenantId);
 
         repository.saveAll(conversationId, List.of(new UserMessage("今天有点难过")));
 
-        org.mockito.ArgumentCaptor<List<String>> jsonCaptor = org.mockito.ArgumentCaptor.forClass(List.class);
-        verify(listOperations).rightPushAll(anyString(), jsonCaptor.capture());
-        String json = jsonCaptor.getValue().get(0);
+        org.mockito.ArgumentCaptor<String> jsonCaptor = org.mockito.ArgumentCaptor.forClass(String.class);
+        verify(redisTemplate).execute(any(),
+                eq(List.of("chat:memory:" + tenantId + ":" + conversationId)),
+                eq("7200000"), jsonCaptor.capture());
+        String json = jsonCaptor.getValue();
         assertThat(json)
                 .contains("\"schemaVersion\":1")
                 .contains("\"role\":\"USER\"")
                 .contains("今天有点难过");
-        verify(redisTemplate).expire("chat:memory:" + tenantId + ":" + conversationId, Duration.ofHours(2));
+    }
+
+    @Test
+    @DisplayName("TOC-050 saveAll 空消息：仅删除 key，不调用原子写脚本")
+    void saveAll_emptyMessagesDeletesKey() {
+        TenantContextHolder.set(tenantId);
+
+        repository.saveAll(conversationId, List.of());
+
+        verify(redisTemplate).delete("chat:memory:" + tenantId + ":" + conversationId);
+        verify(redisTemplate, never()).execute(any(), anyList(), any(Object[].class));
     }
 
     @Test
@@ -133,19 +150,21 @@ class RedisChatMemoryRepositoryTest {
     }
 
     @Test
-    @DisplayName("R-015: append 原子追加（rightPush 单条写 + 刷新 TTL，租户段 key）")
+    @DisplayName("TOC-050 R-015: append 单脚本原子 RPUSH+PEXPIRE（租户段 key）")
     void append_pushesSingleMessageAndRefreshesTtl() {
         TenantContextHolder.set(tenantId);
 
         repository.append(conversationId, new AssistantMessage("更正消息"));
 
+        String expectedKey = "chat:memory:" + tenantId + ":" + conversationId;
         org.mockito.ArgumentCaptor<String> jsonCaptor = org.mockito.ArgumentCaptor.forClass(String.class);
-        verify(listOperations).rightPush(eq("chat:memory:" + tenantId + ":" + conversationId), jsonCaptor.capture());
+        verify(redisTemplate).execute(any(), eq(List.of(expectedKey)), eq("7200000"), jsonCaptor.capture());
         assertThat(jsonCaptor.getValue())
                 .contains("\"schemaVersion\":1")
                 .contains("\"role\":\"ASSISTANT\"")
                 .contains("更正消息");
-        verify(redisTemplate).expire("chat:memory:" + tenantId + ":" + conversationId, Duration.ofHours(2));
+        verify(redisTemplate, never()).expire(anyString(), any(Duration.class));
+        verify(listOperations, never()).rightPush(anyString(), anyString());
         // 原子追加：不做 find+saveAll（无 range 读、无 rightPushAll 全量写）
         verify(listOperations, org.mockito.Mockito.never()).range(anyString(), org.mockito.ArgumentMatchers.anyLong(), org.mockito.ArgumentMatchers.anyLong());
     }

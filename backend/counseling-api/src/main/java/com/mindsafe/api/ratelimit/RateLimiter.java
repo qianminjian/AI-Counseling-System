@@ -5,9 +5,11 @@ import io.micrometer.core.instrument.MeterRegistry;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.data.redis.core.script.DefaultRedisScript;
 import org.springframework.stereotype.Component;
 
 import java.time.Duration;
+import java.util.List;
 import java.util.UUID;
 
 /**
@@ -27,6 +29,16 @@ public class RateLimiter {
     private static final String KEY_PREFIX = "ratelimit:";
     private static final int MAX_REQUESTS_PER_MINUTE = 30;
     private static final Duration WINDOW = Duration.ofMinutes(1);
+
+    /**
+     * TOC-050：固定窗口计数单脚本原子 INCR + 首次 PEXPIRE，避免 INCR 后单独 EXPIRE 之间
+     * 异常/中断导致计数键无 TTL（时间窗口过后仍永久限流同一用户/IP）。
+     */
+    private static final DefaultRedisScript<Long> FIXED_WINDOW_SCRIPT = new DefaultRedisScript<>(
+            "local c = redis.call('incr', KEYS[1]) "
+                    + "if c == 1 then redis.call('pexpire', KEYS[1], ARGV[1]) end "
+                    + "return c",
+            Long.class);
 
     /**
      * AUD-041：已认证用户限流 key 带租户段（ratelimit:{tenantId}:{action}:{userId}），
@@ -63,7 +75,8 @@ public class RateLimiter {
         String key = tenantSegmented(TenantContextHolder.get()) + action + ":" + userId;
         Long count;
         try {
-            count = redisTemplate.opsForValue().increment(key);
+            count = redisTemplate.execute(FIXED_WINDOW_SCRIPT, List.of(key),
+                    String.valueOf(WINDOW.toMillis()));
         } catch (Exception e) {
             // AUD-014：Redis 故障 fail-open 放行（可用性优先），计数供 Prometheus 告警
             recordFailOpen(action);
@@ -74,10 +87,6 @@ public class RateLimiter {
             recordFailOpen(action);
             log.warn("Redis 限流返回 null，fail-open 放行: key={}, action={}", key, action);
             return true;
-        }
-        if (count == 1) {
-            // 首次请求，设置过期时间
-            redisTemplate.expire(key, WINDOW);
         }
         if (count > MAX_REQUESTS_PER_MINUTE) {
             log.warn("限流触发: userId={}, action={}, count={}", userId, action, count);
@@ -99,7 +108,8 @@ public class RateLimiter {
         String redisKey = KEY_PREFIX + action + ":" + key;
         Long count;
         try {
-            count = redisTemplate.opsForValue().increment(redisKey);
+            count = redisTemplate.execute(FIXED_WINDOW_SCRIPT, List.of(redisKey),
+                    String.valueOf(Math.max(1L, window.toMillis())));
         } catch (Exception e) {
             // AUD-014：Redis 故障 fail-open 放行（可用性优先），计数供 Prometheus 告警
             recordFailOpen(action);
@@ -110,9 +120,6 @@ public class RateLimiter {
             recordFailOpen(action);
             log.warn("Redis 限流返回 null，fail-open 放行: redisKey={}, action={}", redisKey, action);
             return true;
-        }
-        if (count == 1) {
-            redisTemplate.expire(redisKey, window);
         }
         if (count > maxInWindow) {
             log.warn("限流触发: key={}, action={}, count={}", key, action, count);

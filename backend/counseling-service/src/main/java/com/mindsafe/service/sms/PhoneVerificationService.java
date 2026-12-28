@@ -33,11 +33,41 @@ public class PhoneVerificationService {
     private static final int MAX_ATTEMPTS = 5;   // O3：5 次失败即废码，防暴力枚举
 
     /**
-     * TOC-049：验证码一次性原子消费脚本——仅当当前存储值与校验值一致时 DEL，
-     * 防并发重放同一验证码（同 TocAuthService TOC-UP-033）。
+     * TOC-050：验证码写入 + 清除旧失败计数单脚本原子执行（SET EX + DEL），
+     * 避免两步之间异常/中断导致新验证码沿用旧失败计数。
      */
-    private static final DefaultRedisScript<Long> CONSUME_CODE_SCRIPT = new DefaultRedisScript<>(
-            "if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) else return 0 end",
+    private static final DefaultRedisScript<Long> STORE_CODE_SCRIPT = new DefaultRedisScript<>(
+            "redis.call('set', KEYS[1], ARGV[1], 'EX', ARGV[2]) "
+                    + "redis.call('del', KEYS[2]) "
+                    + "return 1",
+            Long.class);
+
+    /**
+     * TOC-050：验证码校验单脚本原子执行——同一脚本内检查失败次数、比对验证码、成功 compare-and-delete
+     * 消费，或失败计数 INCR + 首次 EXPIRE 并在第 5 次失败时立即废码。修复原实现：
+     * (1) attempts 的 get→set 丢失更新（并发可绕过 5 次上限）；
+     * (2) 校验/计数/消费非原子（第 5 次失败后验证码仍留存至下一次调用）。
+     * 返回：1=通过并已消费；0=验证码错误已计数；-1=验证码不存在/已过期；
+     * -2=失败次数已超限并已废码；-3=本次失败达到上限并已废码。
+     */
+    private static final DefaultRedisScript<Long> VERIFY_CODE_SCRIPT = new DefaultRedisScript<>(
+            "local stored = redis.call('get', KEYS[1]) "
+                    + "if not stored then return -1 end "
+                    + "local maxAttempts = tonumber(ARGV[2]) "
+                    + "local attempts = tonumber(redis.call('get', KEYS[2]) or '0') "
+                    + "if not attempts then attempts = 0 end "
+                    + "if attempts >= maxAttempts then "
+                    + "  redis.call('del', KEYS[1]); redis.call('del', KEYS[2]); return -2 "
+                    + "end "
+                    + "if stored == ARGV[1] then "
+                    + "  redis.call('del', KEYS[1]); redis.call('del', KEYS[2]); return 1 "
+                    + "end "
+                    + "local n = redis.call('incr', KEYS[2]) "
+                    + "if n == 1 then redis.call('expire', KEYS[2], ARGV[3]) end "
+                    + "if n >= maxAttempts then "
+                    + "  redis.call('del', KEYS[1]); redis.call('del', KEYS[2]); return -3 "
+                    + "end "
+                    + "return 0",
             Long.class);
 
     private final StringRedisTemplate redisTemplate;
@@ -84,12 +114,12 @@ public class PhoneVerificationService {
             throw new BizException(ErrorCode.INTERNAL_ERROR, "短信发送失败，请稍后重试");
         }
 
-        // 发送成功：存储验证码（5 分钟有效）+ 清除旧失败计数（冷却键已在发送前原子抢占）
+        // 发送成功：原子写入验证码（5 分钟有效）并清除旧失败计数（TOC-050：SET EX + DEL 单脚本）
         try {
             String codeKey = CODE_KEY_PREFIX + phone;
             String attemptKey = ATTEMPT_KEY_PREFIX + phone;
-            redisTemplate.opsForValue().set(codeKey, code, CODE_TTL_MINUTES, TimeUnit.MINUTES);
-            redisTemplate.delete(attemptKey);
+            redisTemplate.execute(STORE_CODE_SCRIPT, List.of(codeKey, attemptKey),
+                    code, String.valueOf(CODE_TTL_MINUTES * 60L));
         } catch (RuntimeException e) {
             releaseCooldown(cooldownKey, cooldownReserved);
             throw e;
@@ -123,38 +153,19 @@ public class PhoneVerificationService {
 
         String codeKey = CODE_KEY_PREFIX + phone;
         String attemptKey = ATTEMPT_KEY_PREFIX + phone;
-
-        // O3：失败计数检查
-        String attemptVal = redisTemplate.opsForValue().get(attemptKey);
-        int attempts = attemptVal != null ? Integer.parseInt(attemptVal) : 0;
-        if (attempts >= MAX_ATTEMPTS) {
-            // 超限废码：删除验证码，确保攻击者无法继续尝试
-            redisTemplate.delete(codeKey);
-            redisTemplate.delete(attemptKey);
-            log.warn("验证码暴力尝试锁定: phone={}, attempts={}", PhoneMasker.mask(phone), attempts);
+        // TOC-050：校验 + 失败计数/立即废码 + 成功消费合并为单脚本原子执行
+        Long result = redisTemplate.execute(VERIFY_CODE_SCRIPT, List.of(codeKey, attemptKey),
+                code.trim(), String.valueOf(MAX_ATTEMPTS), String.valueOf(CODE_TTL_MINUTES * 60L));
+        if (result == null) {
             return false;
         }
-
-        String stored = redisTemplate.opsForValue().get(codeKey);
-
-        if (stored == null) {
-            return false; // 过期或未发送
+        if (result == 1L) {
+            return true;
         }
-        if (!stored.equals(code.trim())) {
-            // O3：失败计数 +1，TTL 对齐验证码有效期（5 分钟）
-            redisTemplate.opsForValue().set(attemptKey, String.valueOf(attempts + 1),
-                    CODE_TTL_MINUTES, TimeUnit.MINUTES);
-            return false;
+        if (result == -2L || result == -3L) {
+            log.warn("验证码暴力尝试锁定: phone={}, attempts={}", PhoneMasker.mask(phone), MAX_ATTEMPTS);
         }
-
-        // TOC-049：验证成功后用 Lua compare-and-delete 原子消费验证码（防并发重放同一验证码，
-        // 也避免无条件 DEL 误删并发新码）；再清失败计数
-        Long consumed = redisTemplate.execute(CONSUME_CODE_SCRIPT, List.of(codeKey), stored);
-        if (consumed == null || consumed != 1L) {
-            return false;
-        }
-        redisTemplate.delete(attemptKey);
-        return true;
+        return false;
     }
 
     private String generateCode() {

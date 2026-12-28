@@ -51,14 +51,6 @@ public class TocAuthService implements EnvironmentAware, LoginRateLimiter {
     private static final int MAX_CODE_ATTEMPTS = 5;
 
     /**
-     * TOC-UP-033：验证码一次性原子消费脚本——仅当当前存储值与校验值一致时 DEL，
-     * 防并发重放同一验证码，也避免无条件 DEL 误删并发生成的新验证码。
-     */
-    private static final DefaultRedisScript<Long> CONSUME_CODE_SCRIPT = new DefaultRedisScript<>(
-            "if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) else return 0 end",
-            Long.class);
-
-    /**
      * TOC-UP-043：速率限制单次 Lua 原子 INCR + 首次 EXPIRE，避免非原子 INCR/EXPIRE 之间
      * 异常或进程中断导致计数键无 TTL 永久锁定同一手机号。
      */
@@ -66,6 +58,43 @@ public class TocAuthService implements EnvironmentAware, LoginRateLimiter {
             "local c = redis.call('incr', KEYS[1]) "
                     + "if c == 1 then redis.call('expire', KEYS[1], ARGV[1]) end "
                     + "return c",
+            Long.class);
+
+    /**
+     * TOC-050：验证码校验单脚本原子执行（同 toB PhoneVerificationService）——同一脚本内检查失败次数、
+     * 比对验证码、成功 compare-and-delete 消费，或失败计数 INCR + 首次 EXPIRE 并在第 5 次失败立即废码。
+     * 修复原实现「先 GET 比较、再单独消费/INCR」读取与写入分离（并发正确码可与第 5 次失败交错成功）。
+     * 返回：1=通过并已消费；0=验证码错误已计数；-1=验证码不存在/已过期；
+     * -2=失败次数已超限并已废码；-3=本次失败达到上限并已废码。
+     */
+    private static final DefaultRedisScript<Long> VERIFY_CODE_SCRIPT = new DefaultRedisScript<>(
+            "local stored = redis.call('get', KEYS[1]) "
+                    + "if not stored then return -1 end "
+                    + "local maxAttempts = tonumber(ARGV[2]) "
+                    + "local attempts = tonumber(redis.call('get', KEYS[2]) or '0') "
+                    + "if not attempts then attempts = 0 end "
+                    + "if attempts >= maxAttempts then "
+                    + "  redis.call('del', KEYS[1]); redis.call('del', KEYS[2]); return -2 "
+                    + "end "
+                    + "if stored == ARGV[1] then "
+                    + "  redis.call('del', KEYS[1]); redis.call('del', KEYS[2]); return 1 "
+                    + "end "
+                    + "local n = redis.call('incr', KEYS[2]) "
+                    + "if n == 1 then redis.call('expire', KEYS[2], ARGV[3]) end "
+                    + "if n >= maxAttempts then "
+                    + "  redis.call('del', KEYS[1]); redis.call('del', KEYS[2]); return -3 "
+                    + "end "
+                    + "return 0",
+            Long.class);
+
+    /**
+     * TOC-050：验证码写入 + 清除旧失败计数单脚本原子执行（SET EX + DEL），
+     * 避免两步之间异常/中断导致新验证码沿用旧失败计数。
+     */
+    private static final DefaultRedisScript<Long> STORE_CODE_SCRIPT = new DefaultRedisScript<>(
+            "redis.call('set', KEYS[1], ARGV[1], 'EX', ARGV[2]) "
+                    + "redis.call('del', KEYS[2]) "
+                    + "return 1",
             Long.class);
 
     private static final String PHONE_REGEX = "^1\\d{10}$";
@@ -124,8 +153,10 @@ public class TocAuthService implements EnvironmentAware, LoginRateLimiter {
             throw new BizException(ErrorCode.INTERNAL_ERROR, "短信发送失败，请稍后重试");
         }
         try {
-            redisTemplate.opsForValue().set(CODE_KEY_PREFIX + phone, code, CODE_TTL);
-            redisTemplate.delete(CODE_KEY_PREFIX + phone + ":attempts");
+            String codeKey = CODE_KEY_PREFIX + phone;
+            // TOC-050：SET EX + DEL 原子写入新验证码并清除旧失败计数
+            redisTemplate.execute(STORE_CODE_SCRIPT, List.of(codeKey, codeKey + ":attempts"),
+                    code, String.valueOf(CODE_TTL.toSeconds()));
         } catch (RuntimeException e) {
             releaseCooldown(cooldownKey, cooldownReserved);
             throw e;
@@ -247,28 +278,16 @@ public class TocAuthService implements EnvironmentAware, LoginRateLimiter {
         }
         String codeKey = CODE_KEY_PREFIX + phone;
         String attemptsKey = codeKey + ":attempts";
-        String expected = redisTemplate.opsForValue().get(codeKey);
-        if (expected == null) {
-            throw new BizException(ErrorCode.PARAM_INVALID, "验证码错误或已过期");
+        // TOC-050：校验 + 失败计数/立即废码 + 成功消费合并为单脚本原子执行
+        Long result = redisTemplate.execute(VERIFY_CODE_SCRIPT, List.of(codeKey, attemptsKey),
+                code, String.valueOf(MAX_CODE_ATTEMPTS), String.valueOf(CODE_TTL.toSeconds()));
+        if (result != null && result == 1L) {
+            return;
         }
-        if (!expected.equals(code)) {
-            Long attempts = redisTemplate.opsForValue().increment(attemptsKey);
-            if (attempts != null && attempts == 1L) {
-                redisTemplate.expire(attemptsKey, CODE_TTL);
-            }
-            long failed = attempts == null ? 1L : attempts;
-            if (failed >= MAX_CODE_ATTEMPTS) {
-                redisTemplate.delete(codeKey);
-                redisTemplate.delete(attemptsKey);
-                throw new BizException(ErrorCode.PARAM_INVALID, "验证码错误次数过多，请重新获取");
-            }
-            throw new BizException(ErrorCode.PARAM_INVALID, "验证码错误或已过期");
+        if (result != null && (result == -2L || result == -3L)) {
+            throw new BizException(ErrorCode.PARAM_INVALID, "验证码错误次数过多，请重新获取");
         }
-        Long consumed = redisTemplate.execute(CONSUME_CODE_SCRIPT, List.of(codeKey), expected);
-        if (consumed == null || consumed != 1L) {
-            throw new BizException(ErrorCode.PARAM_INVALID, "验证码错误或已过期");
-        }
-        redisTemplate.delete(attemptsKey);
+        throw new BizException(ErrorCode.PARAM_INVALID, "验证码错误或已过期");
     }
 
     private static void validatePhone(String phone) {
