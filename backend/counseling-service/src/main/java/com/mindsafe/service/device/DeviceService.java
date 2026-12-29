@@ -231,10 +231,15 @@ public class DeviceService {
      * 绑定（AC-84-10/11/12）：登录态 + 验证码双因子；验证码哈希比对、
      * 3 次失败锁定 5 分钟、绑定成功即作废；设备状态 → ONLINE_BOUND。
      */
-    @Transactional
+    // TOC-053：验证码错误分支在 updateById 累加 fail_count 后抛 BizException；默认回滚会丢失
+    // 失败计数/锁定（3 次失败锁定形同虚设），故业务异常不回滚本事务（其余 BizException 均在写操作前抛出）。
+    @Transactional(noRollbackFor = BizException.class)
     public Map<String, Object> bind(String deviceCode, String bindType, UUID bindTargetId,
                                     UUID studentId, String code, String operator) {
-        Device device = requireDevice(deviceCode);
+        // TOC-053：先锁定设备行再校验绑定态，串行化同一设备的并发绑定。原实现无锁 isBound 检查后
+        // 仅锁最新验证码行：两个未使用验证码 A(旧)/B(新) 并存时，T2 阻塞结束后会回落命中 A 再次绑定成功
+        // → 同一设备产生多条 ACTIVE 绑定（可跨家庭/班级）。
+        Device device = requireDeviceForUpdate(deviceCode);
         if (isBound(device)) {
             throw new BizException(ErrorCode.PARAM_INVALID, "设备已绑定");
         }
@@ -300,7 +305,8 @@ public class DeviceService {
     // 捕获 BizException 跳过失常设备时被标记 rollback-only 触发 UnexpectedRollbackException。
     @Transactional(noRollbackFor = BizException.class)
     public Map<String, Object> unbind(String deviceCode, String operator) {
-        Device device = requireDevice(deviceCode);
+        // TOC-053：与 bind 同锁设备行，串行化绑定态变更（防 bind/unbind 交错产生 ACTIVE 绑定 + 未绑定状态）
+        Device device = requireDeviceForUpdate(deviceCode);
         Instant now = Instant.now();
         int unbound = unbindAllBindings(device.getDeviceId(), now);
         Device deviceUpdate = new Device();
@@ -424,7 +430,8 @@ public class DeviceService {
     /** 恢复出厂（CFG-008 M13，AC-84-19）：解绑全部绑定 + 设备状态回 UNACTIVATED。 */
     @Transactional
     public Map<String, Object> factoryReset(String deviceCode, String operator) {
-        Device device = requireDevice(deviceCode);
+        // TOC-053：与 bind/unbind 同锁设备行，串行化绑定态变更
+        Device device = requireDeviceForUpdate(deviceCode);
         Instant now = Instant.now();
         int unbound = unbindAllBindings(device.getDeviceId(), now);
         auditOperation(deviceCode, "factory-reset", operator, "解绑" + unbound + "个绑定 + 状态回 UNACTIVATED");
@@ -475,6 +482,20 @@ public class DeviceService {
 
     private Device requireDevice(String deviceCode) {
         Device device = findByCode(deviceCode);
+        if (device == null) {
+            throw new BizException(ErrorCode.PARAM_INVALID, "设备不存在");
+        }
+        return device;
+    }
+
+    /**
+     * TOC-053：锁定设备行（SELECT ... FOR UPDATE）后读取，串行化同一设备的绑定态变更
+     * （bind/unbind/factoryReset）。后到事务在等锁结束后重读最新已提交版本，
+     * 使 isBound 校验基于最新绑定态，避免并发绑定绕过校验产生多条 ACTIVE 绑定。
+     */
+    private Device requireDeviceForUpdate(String deviceCode) {
+        Device device = deviceMapper.selectOne(
+                new LambdaQueryWrapper<Device>().eq(Device::getDeviceCode, deviceCode).last("FOR UPDATE"));
         if (device == null) {
             throw new BizException(ErrorCode.PARAM_INVALID, "设备不存在");
         }

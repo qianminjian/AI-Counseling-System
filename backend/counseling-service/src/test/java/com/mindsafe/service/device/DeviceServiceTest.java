@@ -542,6 +542,37 @@ class DeviceServiceTest {
         assertThat(attr.rollbackOn(new BizException(10001, "biz"))).isFalse();
     }
 
+    @Test
+    @DisplayName("TOC-053 bind 声明 @Transactional(noRollbackFor = BizException)（失败计数/锁定不被回滚）")
+    void bindBizExceptionDoesNotRollbackFailureCount() throws Exception {
+        java.lang.reflect.Method method = DeviceService.class.getMethod("bind",
+                String.class, String.class, UUID.class, UUID.class, String.class, String.class);
+        org.springframework.transaction.annotation.Transactional ann =
+                method.getAnnotation(org.springframework.transaction.annotation.Transactional.class);
+        assertThat(ann).isNotNull();
+        assertThat(ann.noRollbackFor()).contains(BizException.class);
+        org.springframework.transaction.interceptor.TransactionAttribute attr =
+                new org.springframework.transaction.annotation.AnnotationTransactionAttributeSource()
+                        .getTransactionAttribute(method, DeviceService.class);
+        assertThat(attr).isNotNull();
+        assertThat(attr.rollbackOn(new BizException(10001, "biz"))).isFalse();
+    }
+
+    @Test
+    @DisplayName("TOC-053 已绑定设备（锁定后重读）直接拒绝，不再查询验证码")
+    void bindRejectedWhenLockedDeviceAlreadyBound() {
+        Device bound = unboundDevice();
+        bound.setStatus(Device.STATUS_ONLINE_BOUND);
+        when(deviceMapper.selectOne(any())).thenReturn(bound);
+
+        assertThatThrownBy(() -> service.bind(deviceCode, DeviceBinding.BIND_TYPE_CLASS,
+                UUID.randomUUID(), null, "123456", "teacher-1"))
+                .isInstanceOf(BizException.class)
+                .hasMessageContaining("设备已绑定");
+        verify(bindCodeMapper, never()).selectOne(any());
+        verify(bindingMapper, never()).insert(any(DeviceBinding.class));
+    }
+
     private static String sha256(String input) {
         try {
             java.security.MessageDigest md = java.security.MessageDigest.getInstance("SHA-256");
