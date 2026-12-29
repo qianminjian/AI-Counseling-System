@@ -22,6 +22,7 @@
 > **2026-12-28 部署（OPS-REL-005，DOC-194）**：`df617526`/`40d2793c` 已推送并部署生产（CI 52237334322 success；backend `sha256:dde88875` healthy；生产定向验证 ToC 即时废码/单次消费 + toB 并发冷却/8 线程并发错误不绕过 PASS，临时数据清理恢复基线）；详见 `reports/production-deploy-redis-atomic-2026-12-28.md`。
 > **2026-12-28 本地追加（TOC-051，DOC-195）**：Refresh Token 轮换并发重放修复（`TokenBlacklistService.consumeIfActive` Redis SET NX PX 原子消费旧 jti；`AuthController.refresh` 原子消费替代两步检查/拉黑）；红 1F（expected 1 but was 2）→ 定向 8/8 + 34/34、后端全量 2680 tests、真实 Redis IT 8/8 + 同批 21/21；无 schema/API 变更；隔离资源已清理；本地提交未推送。
 > **2026-12-29 部署（OPS-REL-006，DOC-196）**：`f77b52f8`/`ee2bb2f9` 已推送并部署生产（CI 52419821613 success；backend `sha256:a1cb95aa` healthy；生产定向验证 8 线程并发 refresh 同一 token 仅 1 成功 + 7 拒绝 401 code=20001、重放旧 token 401、新 token 单次轮换 200/再重放 401 PASS，临时账号清理恢复基线）；详见 `reports/production-deploy-refresh-atomic-2026-12-29.md`。
+> **2026-12-29 本地追加（TOC-052，DOC-197）**：试用邀请码并发消费原子性修复（`TrialInviteCodeMapper.consumeOne` 条件 UPDATE 原子消费；`TrialAuthService` 消费失败 20005 不建用户、移除尾部 updateById；修复并发注册绕过邀请码次数上限）；红 IT 2 failures（单次码 1 vs 5、共享码 3 vs 12）→ 绿 2/2 + TrialAuthServiceTest 17/17、后端全量 2681 tests、真实 PG15 + Redis 7 同批 29/29；无 schema/API 变更；隔离资源已清理；本地提交未推送。
 
 ## 一、本轮 ToC 推进结果
 
