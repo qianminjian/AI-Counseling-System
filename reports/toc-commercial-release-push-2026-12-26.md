@@ -24,6 +24,7 @@
 > **2026-12-29 部署（OPS-REL-006，DOC-196）**：`f77b52f8`/`ee2bb2f9` 已推送并部署生产（CI 52419821613 success；backend `sha256:a1cb95aa` healthy；生产定向验证 8 线程并发 refresh 同一 token 仅 1 成功 + 7 拒绝 401 code=20001、重放旧 token 401、新 token 单次轮换 200/再重放 401 PASS，临时账号清理恢复基线）；详见 `reports/production-deploy-refresh-atomic-2026-12-29.md`。
 > **2026-12-29 本地追加（TOC-052，DOC-197）**：试用邀请码并发消费原子性修复（`TrialInviteCodeMapper.consumeOne` 条件 UPDATE 原子消费；`TrialAuthService` 消费失败 20005 不建用户、移除尾部 updateById；修复并发注册绕过邀请码次数上限）；红 IT 2 failures（单次码 1 vs 5、共享码 3 vs 12）→ 绿 2/2 + TrialAuthServiceTest 17/17、后端全量 2681 tests、真实 PG15 + Redis 7 同批 29/29；无 schema/API 变更；隔离资源已清理；本地提交未推送。
 > **2026-12-29 部署（OPS-REL-007，DOC-198）**：`43679ace`/`63330d9a` 已推送并部署生产（CI 52443956646 success；backend `sha256:7f77684b` healthy；生产定向验证 单次码 8 并发仅 1 成功 + 共享码 max_uses=3 12 并发恰好 3 成功、重放均 400 PASS，临时合成数据清理恢复基线）；详见 `reports/production-deploy-invite-atomic-2026-12-29.md`。
+> **2026-12-29 追加（TOC-053，DOC-199）**：设备绑定验证码失败计数回滚与并发绑定竞态修复——`DeviceService.bind` 改 `@Transactional(noRollbackFor = BizException.class)` 使 fail_count/locked_until 落库 + `requireDeviceForUpdate` 设备行锁（bind/unbind/factoryReset 串行化）；新增 `DeviceBindAtomicityIT` 2 例（红 2F → 绿 2/2）；后端全量 2683 tests 0 failures/0 errors/0 skipped；真实 PG15 + Redis 7 批 31/31；本地提交未推送；报告 `reports/device-bind-atomicity-2026-12-29.md`
 
 ## 一、本轮 ToC 推进结果
 
