@@ -70,6 +70,12 @@ public class DeviceService {
      * 设备首次上线/回连检查上报（AC-84-24）：不存在则自动注册（UNACTIVATED → ONLINE_UNBOUND），
      * 已绑定保持 ONLINE_BOUND；更新最近在线时间与固件版本。
      */
+    // TOC-054：回连状态回写与 bind/unbind/factoryReset 共用设备行锁（SELECT ... FOR UPDATE），
+    // 状态更新与凭证签发同事务提交。原实现无锁读取 status 后再整行回写：若其间 bind 提交，
+    // 回写把 ONLINE_BOUND 覆盖回 ONLINE_UNBOUND（已绑定设备 pullConfig 不再下发孩子/偏好）；
+    // 若其间 unbind/factoryReset 提交，回写把 ONLINE_UNBOUND/UNACTIVATED 复活为 ONLINE_BOUND，
+    // 无 ACTIVE 绑定却 isBound=true，设备永久无法再次生成绑定码/绑定（需手工改库）。
+    @Transactional
     public Map<String, Object> reportOnline(String deviceCode, String sn, String firmwareVersion, String serverUrl,
                                             String deviceToken) {
         if (deviceCode == null || !DeviceCodeUtil.isValid(deviceCode)) {
@@ -86,8 +92,9 @@ public class DeviceService {
         if (!DeviceCodeUtil.generate(sn).equals(deviceCode)) {
             throw new BizException(ErrorCode.PARAM_INVALID, "设备码与 SN 不匹配");
         }
-        Device device = findByCode(deviceCode);
+        Device device = findDeviceForUpdate(deviceCode);
         Instant now = Instant.now();
+        boolean newlyRegistered = false;
         if (device == null) {
             if (deviceMapper.selectCount(new LambdaQueryWrapper<Device>().eq(Device::getSn, sn)) > 0) {
                 throw new BizException(ErrorCode.PARAM_INVALID, "该 SN 已被其他设备码占用");
@@ -103,8 +110,19 @@ public class DeviceService {
             device.setLastOnlineAt(now);
             device.setCreatedAt(now);
             device.setUpdatedAt(now);
-            deviceMapper.insert(device);
-        } else {
+            // TOC-054：并发首次上线同一设备仅一个插入成功（ON CONFLICT DO NOTHING 返回 1）；
+            // 后到请求等胜者事务提交后锁定重读，按已登记设备校验 token（原实现撞唯一约束抛 500）
+            if (deviceMapper.insertIfAbsent(device) == 1) {
+                newlyRegistered = true;
+            } else {
+                Device existing = findDeviceForUpdate(deviceCode);
+                if (existing == null) {
+                    throw new BizException(ErrorCode.PARAM_INVALID, "该 SN 已被其他设备码占用");
+                }
+                device = existing;
+            }
+        }
+        if (!newlyRegistered) {
             if (device.getStatus().equals(Device.STATUS_RETIRED)) {
                 throw new BizException(ErrorCode.PARAM_INVALID, "设备已注销");
             }
@@ -116,7 +134,8 @@ public class DeviceService {
             if (device.getSn() != null && !device.getSn().equals(sn)) {
                 throw new BizException(ErrorCode.PARAM_INVALID, "设备 SN 与登记不一致");
             }
-            boolean bound = device.getStatus().equals(Device.STATUS_ONLINE_BOUND);
+            // 行锁内读取的绑定态为最新已提交状态；isBound 兼查 ACTIVE 绑定可自愈历史不一致状态
+            boolean bound = isBound(device);
             Device update = new Device();
             update.setDeviceId(device.getDeviceId());
             update.setFirmwareVersion(firmwareVersion != null ? firmwareVersion : device.getFirmwareVersion());
@@ -205,8 +224,11 @@ public class DeviceService {
      * 生成绑定验证码会话（AC-84-23）：设备须处于未绑定态；返回明文一次（供设备
      * 语音播报），库中仅存 SHA-256 哈希；5 分钟有效。
      */
+    // TOC-054：与 bind/unbind/factoryReset 同锁设备行，避免与并发绑定交错——原实现无锁读取
+    // 绑定态后插入验证码，并发 bind 提交后仍会为已绑定设备生成一条明文验证码。
+    @Transactional
     public Map<String, Object> createBindCode(String deviceCode, String operator) {
-        Device device = requireDevice(deviceCode);
+        Device device = requireDeviceForUpdate(deviceCode);
         if (isBound(device)) {
             throw new BizException(ErrorCode.PARAM_INVALID, "设备已绑定，无需生成绑定码");
         }
@@ -489,13 +511,21 @@ public class DeviceService {
     }
 
     /**
-     * TOC-053：锁定设备行（SELECT ... FOR UPDATE）后读取，串行化同一设备的绑定态变更
-     * （bind/unbind/factoryReset）。后到事务在等锁结束后重读最新已提交版本，
-     * 使 isBound 校验基于最新绑定态，避免并发绑定绕过校验产生多条 ACTIVE 绑定。
+     * TOC-053/TOC-054：锁定设备行（SELECT ... FOR UPDATE）后读取，不存在返回 null。
+     * 所有设备状态变更（bind/unbind/factoryReset/reportOnline/createBindCode）共用该行锁串行化；
+     * 后到事务在等锁结束后重读最新已提交版本。
+     */
+    private Device findDeviceForUpdate(String deviceCode) {
+        return deviceMapper.selectOne(
+                new LambdaQueryWrapper<Device>().eq(Device::getDeviceCode, deviceCode).last("FOR UPDATE"));
+    }
+
+    /**
+     * TOC-053：锁定设备行（SELECT ... FOR UPDATE）后读取，不存在抛业务异常。
+     * 串行化同一设备的绑定态变更（bind/unbind/factoryReset/createBindCode）。
      */
     private Device requireDeviceForUpdate(String deviceCode) {
-        Device device = deviceMapper.selectOne(
-                new LambdaQueryWrapper<Device>().eq(Device::getDeviceCode, deviceCode).last("FOR UPDATE"));
+        Device device = findDeviceForUpdate(deviceCode);
         if (device == null) {
             throw new BizException(ErrorCode.PARAM_INVALID, "设备不存在");
         }

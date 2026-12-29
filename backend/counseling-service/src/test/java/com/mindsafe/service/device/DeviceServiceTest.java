@@ -84,11 +84,12 @@ class DeviceServiceTest {
     void reportOnlineRegistersNewDevice() {
         when(deviceMapper.selectOne(any())).thenReturn(null);
         when(deviceMapper.selectCount(any())).thenReturn(0L);
+        when(deviceMapper.insertIfAbsent(any(Device.class))).thenReturn(1);
 
         Map<String, Object> result = service.reportOnline(deviceCode, "BB-2026-000123", "v0.1.0", "https://mindsafe.local", null);
 
         assertThat(result.get("status")).isEqualTo(Device.STATUS_ONLINE_UNBOUND);
-        verify(deviceMapper).insert(any(Device.class));
+        verify(deviceMapper).insertIfAbsent(any(Device.class));
     }
 
     @Test
@@ -102,7 +103,48 @@ class DeviceServiceTest {
         Map<String, Object> result = service.reportOnline(deviceCode, "BB-2026-000123", "v0.1.0", null, "DVC_VALID");
 
         assertThat(result.get("status")).isEqualTo(Device.STATUS_ONLINE_BOUND);
-        verify(deviceMapper, never()).insert(any(Device.class));
+        verify(deviceMapper, never()).insertIfAbsent(any(Device.class));
+    }
+
+    @Test
+    @DisplayName("TOC-054 并发首次上线插入冲突后锁定重读，无 token 按业务异常拒绝（不再撞唯一约束 500）")
+    void reportOnlineConcurrentInsertConflictRequiresToken() {
+        Device existing = unboundDevice();
+        when(deviceMapper.selectOne(any())).thenReturn(null, existing);
+        when(deviceMapper.selectCount(any())).thenReturn(0L);
+        when(deviceMapper.insertIfAbsent(any(Device.class))).thenReturn(0);
+        when(securityService.validateToken(null, deviceCode)).thenReturn(false);
+
+        assertThatThrownBy(() -> service.reportOnline(deviceCode, "BB-2026-000123", "v1", "https://it.local", null))
+                .isInstanceOf(BizException.class)
+                .hasMessageContaining("token");
+        verify(deviceMapper).insertIfAbsent(any(Device.class));
+    }
+
+    @Test
+    @DisplayName("TOC-054 行锁内重读：状态未绑定但存在 ACTIVE 绑定 → 回写 ONLINE_BOUND")
+    void reportOnlineKeepsBoundWhenActiveBindingExists() {
+        Device stale = unboundDevice();
+        when(deviceMapper.selectOne(any())).thenReturn(stale);
+        when(bindingMapper.selectCount(any())).thenReturn(1L);
+        when(securityService.validateToken("DVC_VALID", deviceCode)).thenReturn(true);
+
+        Map<String, Object> result = service.reportOnline(deviceCode, "BB-2026-000123", "v2.0.0", null, "DVC_VALID");
+
+        assertThat(result.get("status")).isEqualTo(Device.STATUS_ONLINE_BOUND);
+        ArgumentCaptor<Device> captor = ArgumentCaptor.forClass(Device.class);
+        verify(deviceMapper).updateById(captor.capture());
+        assertThat(captor.getValue().getStatus()).isEqualTo(Device.STATUS_ONLINE_BOUND);
+    }
+
+    @Test
+    @DisplayName("TOC-054 reportOnline/createBindCode 声明 @Transactional（设备行锁生效前提）")
+    void reportOnlineAndCreateBindCodeAreTransactional() throws Exception {
+        assertThat(DeviceService.class.getMethod("reportOnline", String.class, String.class,
+                String.class, String.class, String.class)
+                .getAnnotation(org.springframework.transaction.annotation.Transactional.class)).isNotNull();
+        assertThat(DeviceService.class.getMethod("createBindCode", String.class, String.class)
+                .getAnnotation(org.springframework.transaction.annotation.Transactional.class)).isNotNull();
     }
 
     @Test
