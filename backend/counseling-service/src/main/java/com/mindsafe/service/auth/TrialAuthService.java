@@ -94,12 +94,20 @@ public class TrialAuthService {
         // 2. 校验昵称
         validateNickname(pseudonym);
 
-        // 3. 校验邀请码
-        TrialInviteCode code = validateAndConsumeInviteCode(inviteCode);
+        // 3. 校验邀请码并原子消费一次（TOC-052：并发注册同一邀请码仅一个请求可消费成功；
+        //    原「selectOne 校验 → 创建用户 → updateById(usedCount=读值+1)」两步非原子，
+        //    并发可同时通过校验导致单次码多人使用/共享码超用与计数丢失更新）
+        validateInviteCode(inviteCode);
+        UUID userId = UUID.randomUUID();
+        int consumed = inviteCodeMapper.consumeOne(TRIAL_TENANT_ID, inviteCode, userId, Instant.now());
+        if (consumed != 1) {
+            // 校验后已被并发请求抢先消费（单次码已绑定 / 共享码已达上限）
+            throw new BizException(ErrorCode.INVITE_CODE_EXHAUSTED);
+        }
 
         // 4. 创建 trial_student 用户（试用用户无密码，凭 JWT 会话访问）
         User user = new User();
-        user.setUserId(UUID.randomUUID());
+        user.setUserId(userId);
         user.setTenantId(TRIAL_TENANT_ID);
         user.setSchoolId(TRIAL_SCHOOL_ID);
         user.setUserType("trial_student");
@@ -132,15 +140,7 @@ public class TrialAuthService {
             consentRecordMapper.insert(guardianConsent);
         }
 
-        // 6. 邀请码使用计数 +1；单次码（max_uses=1）绑定用户，共享码不绑定
-        TrialInviteCode update = new TrialInviteCode();
-        update.setCodeId(code.getCodeId());
-        update.setUsedCount(code.getUsedCount() + 1);
-        if (code.getMaxUses() != null && code.getMaxUses() == 1) {
-            update.setBoundUserId(user.getUserId());
-        }
-        update.setUsedAt(Instant.now());
-        inviteCodeMapper.updateById(update);
+        // 邀请码计数/绑定已在步骤 3 原子消费（TOC-052）；后续插入异常时同一事务回滚释放消费
 
         return user;
     }
@@ -281,19 +281,22 @@ public class TrialAuthService {
         throw new BizException(ErrorCode.INTERNAL_ERROR, "家庭码生成失败，请重试");
     }
 
-    private TrialInviteCode validateAndConsumeInviteCode(String inviteCode) {
+    private void validateInviteCode(String inviteCode) {
         TrialInviteCode code = inviteCodeMapper.selectOne(
                 new LambdaQueryWrapper<TrialInviteCode>()
                         .eq(TrialInviteCode::getTenantId, TRIAL_TENANT_ID)
                         .eq(TrialInviteCode::getCode, inviteCode)
                         .last("LIMIT 1")
         );
-        if (code == null || !code.isUsable()) {
+        if (code == null
+                || !TrialInviteCode.STATUS_ACTIVE.equals(code.getStatus())
+                || (code.getExpiresAt() != null && Instant.now().isAfter(code.getExpiresAt()))
+                || code.getBoundUserId() != null) {
             throw new BizException(ErrorCode.INVITE_CODE_INVALID);
         }
-        if (code.getUsedCount() >= code.getMaxUses()) {
+        if (code.getUsedCount() != null && code.getMaxUses() != null
+                && code.getUsedCount() >= code.getMaxUses()) {
             throw new BizException(ErrorCode.INVITE_CODE_EXHAUSTED);
         }
-        return code;
     }
 }

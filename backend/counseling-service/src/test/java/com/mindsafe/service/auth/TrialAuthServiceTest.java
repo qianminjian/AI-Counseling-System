@@ -24,6 +24,8 @@ import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 
 /**
@@ -102,20 +104,44 @@ class TrialAuthServiceTest {
     }
 
     @Test
-    @DisplayName("邀请码用尽 → 拒绝注册")
+    @DisplayName("邀请码用尽 → 拒绝注册（INVITE_CODE_EXHAUSTED）")
     void exhaustedInviteCodeRejected() {
         TrialInviteCode code = usableCode();
         code.setUsedCount(1);
         code.setMaxUses(1);
         when(inviteCodeMapper.selectOne(any())).thenReturn(code);
-        assertThrows(BizException.class,
+        BizException ex = assertThrows(BizException.class,
                 () -> service.registerTrialUser("TRIAL123", "小明同学", 10, null, "boy", "v0.1", null));
+        assertEquals(ErrorCode.INVITE_CODE_EXHAUSTED.code(), ex.getCode());
+        verify(inviteCodeMapper, never()).consumeOne(any(), anyString(), any(), any());
+        verify(userMapper, never()).insert(any(User.class));
     }
 
     @Test
-    @DisplayName("注册成功：trial_student + 双同意留痕 + 单次码绑定 + PIN 原子写入")
+    @DisplayName("TOC-052 邀请码校验通过但原子消费失败（并发抢先）→ 拒绝且不创建用户/同意")
+    void consumeRaceLostRejected() {
+        when(inviteCodeMapper.selectOne(any())).thenReturn(usableCode());
+        when(inviteCodeMapper.consumeOne(any(), eq("TRIAL123"), any(UUID.class), any(Instant.class)))
+                .thenReturn(0);
+
+        BizException ex = assertThrows(BizException.class,
+                () -> service.registerTrialUser("TRIAL123", "小明同学", 15, null, "boy", "v0.1", null));
+
+        assertEquals(ErrorCode.INVITE_CODE_EXHAUSTED.code(), ex.getCode());
+        verify(userMapper, never()).insert(any(User.class));
+        verify(consentRecordMapper, never()).insert(any(ConsentRecord.class));
+    }
+
+    private void stubConsumeSuccess() {
+        when(inviteCodeMapper.consumeOne(eq(TrialAuthService.TRIAL_TENANT_ID), eq("TRIAL123"),
+                any(UUID.class), any(Instant.class))).thenReturn(1);
+    }
+
+    @Test
+    @DisplayName("注册成功：trial_student + 双同意留痕 + 单次码原子绑定 + PIN 原子写入")
     void registerHappyPath() {
         when(inviteCodeMapper.selectOne(any())).thenReturn(usableCode());
+        stubConsumeSuccess();
         when(userMapper.selectCount(any())).thenReturn(0L);
         when(passwordEncoder.encode("1234")).thenReturn("pin-hash");
 
@@ -135,11 +161,12 @@ class TrialAuthServiceTest {
         assertTrue(types.contains("trial_terms"));
         assertTrue(types.contains("guardian_consent"));
 
-        // 单次码（maxUses=1）绑定用户 + 计数 +1
-        ArgumentCaptor<TrialInviteCode> codeCaptor = ArgumentCaptor.forClass(TrialInviteCode.class);
-        verify(inviteCodeMapper).updateById(codeCaptor.capture());
-        assertEquals(1, codeCaptor.getValue().getUsedCount());
-        assertEquals(user.getUserId(), codeCaptor.getValue().getBoundUserId());
+        // TOC-052：单次码（maxUses=1）通过原子条件更新消费并绑定本次生成的 userId
+        ArgumentCaptor<UUID> userIdCaptor = ArgumentCaptor.forClass(UUID.class);
+        verify(inviteCodeMapper).consumeOne(eq(TrialAuthService.TRIAL_TENANT_ID), eq("TRIAL123"),
+                userIdCaptor.capture(), any(Instant.class));
+        assertEquals(user.getUserId(), userIdCaptor.getValue());
+        verify(inviteCodeMapper, never()).updateById(any(TrialInviteCode.class));
 
         verify(userMapper).insert(any(User.class));
     }
@@ -150,6 +177,7 @@ class TrialAuthServiceTest {
         // 默认不设置 trialAutoGrantGuardianConsent（=false，fail-closed）
         ReflectionTestUtils.setField(service, "trialAutoGrantGuardianConsent", false);
         when(inviteCodeMapper.selectOne(any())).thenReturn(usableCode());
+        stubConsumeSuccess();
         when(userMapper.selectCount(any())).thenReturn(0L);
 
         service.registerTrialUser("TRIAL123", "小明同学", 10, null, "boy", "v0.1", null);
@@ -165,6 +193,7 @@ class TrialAuthServiceTest {
     void teenSelfConsentWorksRegardlessOfSwitch() {
         ReflectionTestUtils.setField(service, "trialAutoGrantGuardianConsent", false);
         when(inviteCodeMapper.selectOne(any())).thenReturn(usableCode());
+        stubConsumeSuccess();
         when(userMapper.selectCount(any())).thenReturn(0L);
 
         service.registerTrialUser("TRIAL123", "小明同学", 15, null, "boy", "v0.1", null);
