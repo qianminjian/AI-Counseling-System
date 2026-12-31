@@ -56,3 +56,6 @@ mindsafe:
       scan-cron: "-"
     data-retention:
       cleanup-cron: "-"
+    usage-collector:
+      llm-cron: "-"
+      snapshot-cron: "-"
